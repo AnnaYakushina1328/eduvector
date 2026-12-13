@@ -12,6 +12,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/materials/{material}/attachments/{id}/preview', [WorkspaceController::class,'preview']);
     Route::delete('/materials/{material}/attachments/{id}', [WorkspaceController::class,'remove']);
     Route::put('/materials/{material}/task', [WorkspaceController::class,'configure']);
+    Route::post('/materials/{material}/run', [WorkspaceController::class,'run'])->middleware('throttle:10,1');
+    Route::post('/materials/{material}/reference', [WorkspaceController::class,'reference'])->middleware('throttle:3,1');
     Route::post('/materials/{material}/submissions', [WorkspaceController::class,'submit'])->middleware('throttle:6,1');
     Route::put('/materials/{material}/submissions/{id}', [WorkspaceController::class,'review']);
     Route::get('/user', [AuthController::class, 'me']);

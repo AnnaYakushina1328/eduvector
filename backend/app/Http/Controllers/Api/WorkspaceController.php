@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
+use App\Services\PistonRunner;
 use App\Models\{Material, MaterialProgress};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Storage, Http};
@@ -19,7 +20,7 @@ class WorkspaceController extends Controller {
             $q=DB::table('practice_submissions')->join('users','users.id','=','practice_submissions.user_id')->where('practice_task_id',$task->id);
             if(!$teacher) $q->where('user_id',$r->user()->id);
             $submissions=$q->select('practice_submissions.*','users.name')->latest('practice_submissions.id')->limit(100)->get(); }
-        return response()->json(['material'=>$material,'attachments'=>DB::table('material_attachments')->where('material_id',$material->id)->get(['id','name','extension','size']),'task'=>$task,'submissions'=>$submissions,'judge_enabled'=>(bool)config('judge.url')])->header('Cache-Control','private, no-store');
+        return response()->json(['material'=>$material,'attachments'=>DB::table('material_attachments')->where('material_id',$material->id)->get(['id','name','extension','size']),'task'=>$task,'submissions'=>$submissions,'judge_enabled'=>(bool)config('judge.url') || app(PistonRunner::class)->enabled(), 'piston_enabled'=>app(PistonRunner::class)->enabled()])->header('Cache-Control','private, no-store');
     }
     public function upload(Request $r, Material $material) {
         $this->access($r,$material,true); $r->validate(['file'=>'required|file|max:20480']); $f=$r->file('file'); $ext=strtolower($f->getClientOriginalExtension());
@@ -41,11 +42,25 @@ class WorkspaceController extends Controller {
     public function submit(Request $r,Material $material) {
         $this->access($r,$material); abort_unless($r->user()->role==='student' && $material->type==='practice',403); $v=$r->validate(['code'=>'required|string|max:50000']);
         [$task,$id]=DB::transaction(function() use($material,$r,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); if(!$task) { DB::table('practice_tasks')->insert(['material_id'=>$material->id,'language'=>'text','starter'=>'','cases'=>'[]','created_at'=>now(),'updated_at'=>now()]); $task=$this->task($material); } $id=DB::table('practice_submissions')->insertGetId(['practice_task_id'=>$task->id,'user_id'=>$r->user()->id,'code'=>$v['code'],'status'=>'processing','created_at'=>now(),'updated_at'=>now()]); return [$task,$id]; });
-        $cases=json_decode($task->cases,true); $language=config('judge.languages')[$task->language]??null; $score=null; $status='pending'; $feedback='Ожидает проверки преподавателем.';
-        if(config('judge.url') && $language && count($cases)) {
+        $cases=json_decode($task->cases,true); $language=config('judge.languages')[$task->language]??null; $details=[]; $score=null; $status='pending'; $feedback='Ожидает проверки преподавателем.';
+        if(app(PistonRunner::class)->enabled() && $language && count($cases)) {
+            try { $evaluation=app(PistonRunner::class)->evaluate($task->language,$v['code'],$cases); $score=$evaluation['score']; $status='graded'; $feedback=$evaluation['feedback']; $details=$evaluation['results']; } catch(\Throwable $e) { $feedback='Автопроверка недоступна. Решение передано преподавателю.'; }
+        } elseif(config('judge.url') && $language && count($cases)) {
             try { $passed=0; foreach($cases as $c) { $client=Http::timeout(15)->connectTimeout(3)->acceptJson(); if(config('judge.token')) $client=$client->withHeaders(['X-Auth-Token'=>config('judge.token')]); $res=$client->post(rtrim(config('judge.url'),'/').'/submissions?base64_encoded=true&wait=true',['source_code'=>base64_encode($v['code']),'language_id'=>$language,'stdin'=>base64_encode($c['input']??''),'expected_output'=>base64_encode($c['expected']??''),'cpu_time_limit'=>2,'wall_time_limit'=>5,'memory_limit'=>128000,'max_file_size'=>128,'enable_network'=>false])->throw()->json(); $s=$res['status']['id']??0; if(!in_array($s,[3,4,5,6,7,8,9,10,11,12],true)) throw new \RuntimeException('Judge unavailable'); $passed+=(int)($s===3); } $score=(int)round(100*$passed/count($cases)); $status='graded'; $feedback="Пройдено тестов: $passed / ".count($cases); } catch(\Throwable $e) { $feedback='Автопроверка недоступна. Решение передано преподавателю.'; }
         }
-        DB::transaction(function() use($id,$r,$score,$status,$feedback,$material) { DB::table('practice_submissions')->where('id',$id)->update(['status'=>$status,'score'=>$score,'feedback'=>$feedback,'updated_at'=>now()]); if($score===100) $this->complete($material->id,$r->user()->id); }); return response()->json(['id'=>$id,'score'=>$score,'status'=>$status,'feedback'=>$feedback],201);
+        DB::transaction(function() use($id,$r,$score,$status,$feedback,$material,$details) { DB::table('practice_submissions')->where('id',$id)->update(['status'=>$status,'score'=>$score,'feedback'=>$feedback,'test_results'=>json_encode($details,JSON_THROW_ON_ERROR),'updated_at'=>now()]); if($score===100) $this->complete($material->id,$r->user()->id); }); return response()->json(['id'=>$id,'score'=>$score,'status'=>$status,'feedback'=>$feedback,'test_results'=>$details],201);
+    }
+    public function run(Request $r, Material $material) {
+        $this->access($r,$material); abort_unless(in_array($r->user()->role,['student','teacher'],true) && $material->type==='practice',403);
+        $v=$r->validate(['code'=>'required|string|max:50000','stdin'=>'nullable|string|max:4000']); $task=$this->task($material);
+        abort_unless($task && isset(PistonRunner::LANGUAGES[$task->language]),422,'Сначала сохраните язык задания.');
+        try { return response()->json(app(PistonRunner::class)->run($task->language,$v['code'],$v['stdin']??'')); } catch(\Throwable $e) { abort(503,'Исполнитель недоступен.'); }
+    }
+    public function reference(Request $r, Material $material) {
+        $this->access($r,$material,true); abort_unless($material->type==='practice',422);
+        $v=$r->validate(['code'=>'required|string|max:50000']); $task=$this->task($material); abort_unless($task,422,'Сначала сохраните настройки.');
+        $cases=json_decode($task->cases,true); abort_unless(count($cases),422,'Добавьте тесты.');
+        try { return response()->json(app(PistonRunner::class)->evaluate($task->language,$v['code'],$cases)); } catch(\Throwable $e) { abort(503,'Исполнитель недоступен.'); }
     }
     private function complete(int $mid,int $uid): void { MaterialProgress::upsert([['material_id'=>$mid,'user_id'=>$uid,'completed_at'=>now()]],['material_id','user_id'],['completed_at']); }
     public function review(Request $r,Material $material,int $id) { $this->access($r,$material,true); $v=$r->validate(['score'=>'required|integer|min:0|max:100','feedback'=>'nullable|string|max:5000']); $task=$this->task($material); abort_unless($task,404); DB::transaction(function() use($task,$id,$v,$material) { $s=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$id)->lockForUpdate()->first(); abort_unless($s,404); abort_if($s->status==='processing',409,'Проверка ещё выполняется.'); DB::table('practice_submissions')->where('id',$id)->update(['score'=>$v['score'],'feedback'=>$v['feedback']??'','status'=>'graded','updated_at'=>now()]); if($v['score']>=60) $this->complete($material->id,$s->user_id); }); return response()->noContent(); }

@@ -15,10 +15,11 @@ class ReviewQueueController extends Controller {
         if(!empty($v['group'])) $q->where('g.id',$v['group']);
         if(!empty($v['status'])) $q->where('s.status',$v['status']);
         if(!empty($v['student'])) $q->where('u.name','like','%'.$v['student'].'%');
-        $rows=$q->select('s.id','s.status','s.score','s.feedback','s.created_at','s.code','m.id as material_id','m.title as material','c.title as course','u.name as student','g.name as group_name','p.language')->orderByDesc('s.id')->paginate(15);
+        $rows=$q->select('s.id','s.status','s.score','s.feedback','s.test_results','s.created_at','s.code','m.id as material_id','m.title as material','c.title as course','u.name as student','g.name as group_name','p.language')->orderByDesc('s.id')->paginate(15);
         return response()->json(compact('counts','courses','groups','rows'))->header('Cache-Control','private, no-store');
     }
     public function judge(Request $r) {
+        if(app(\App\Services\PistonRunner::class)->enabled()) { try { $ready=app(\App\Services\PistonRunner::class)->ready(); return response()->json(['ready'=>$ready,'message'=>$ready?'Piston: Python, JavaScript и PHP доступны (локальный режим).':'Piston: не все языки зарегистрированы.']); } catch(\Throwable $e) { return response()->json(['ready'=>false,'message'=>'Piston недоступен.']); } }
         if(!config('judge.url')) return response()->json(['ready'=>false,'message'=>'JUDGE0_URL не задан. Работы направляются преподавателю.']);
         try {
             $client=Http::timeout(5)->connectTimeout(3)->acceptJson();

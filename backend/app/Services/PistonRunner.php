@@ -1,0 +1,41 @@
+<?php
+namespace App\Services;
+
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+class PistonRunner {
+    public const LANGUAGES = ['python'=>['3.12.0','main.py'],'javascript'=>['20.11.1','main.js'],'php'=>['8.2.3','main.php']];
+    public function enabled(): bool { return (bool) config('judge.piston_url') && (bool) config('judge.local_demo'); }
+    private function client() { return Http::acceptJson()->connectTimeout(2)->timeout(6); }
+    private function url(string $path): string { return rtrim(config('judge.piston_url'),'/').$path; }
+    public function ready(): bool {
+        if (!$this->enabled()) return false;
+        $rows=$this->client()->get($this->url('/runtimes'))->throw()->json();
+        foreach(self::LANGUAGES as $lang=>[$version]) {
+            if(!collect($rows)->contains(fn($r)=>($r['language']??null)===$lang && ($r['version']??null)===$version)) return false;
+        }
+        return true;
+    }
+    public function run(string $language,string $code,string $stdin): array {
+        if(!$this->enabled() || !isset(self::LANGUAGES[$language])) throw new RuntimeException('Runner unavailable');
+        [$version,$file]=self::LANGUAGES[$language];
+        $response=$this->client()->post($this->url('/execute'),['language'=>$language,'version'=>$version,'files'=>[['name'=>$file,'content'=>$code]],'stdin'=>$stdin,'run_timeout'=>2000,'run_memory_limit'=>268435456])->throw()->json();
+        $r=$response['run']??null;
+        if(!is_array($r)||!array_key_exists('code',$r)||!is_string($r['stdout']??null)||!is_string($r['stderr']??null)) throw new RuntimeException('Invalid runner response');
+        $ok=$r['code']===0 && empty($r['signal']) && empty($r['status']);
+        return ['ok'=>$ok,'stdout'=>mb_substr($r['stdout'],0,8000),'stderr'=>mb_substr($r['stderr'],0,8000),'truncated'=>mb_strlen($r['stdout'])>8000,'time_ms'=>$r['wall_time']??null];
+    }
+    public function evaluate(string $language,string $code,array $cases): array {
+        $passed=0; $results=[];
+        foreach($cases as $i=>$c) {
+            $r=$this->run($language,$code,$c['input']??'');
+            $ok=$r['ok'] && !$r['truncated'] && rtrim(str_replace("\r\n","\n",$r['stdout']))===rtrim(str_replace("\r\n","\n",$c['expected']??''));
+            $passed+=(int)$ok;
+            $row=['number'=>$i+1,'hidden'=>(bool)$c['hidden'],'passed'=>$ok,'status'=>$ok?'Пройден':($r['ok']?'Неверный ответ':'Ошибка выполнения')];
+            if(!$c['hidden']) $row+=['stdout'=>$r['stdout'],'stderr'=>$r['stderr'],'expected'=>$c['expected']??''];
+            $results[]=$row;
+        }
+        return ['score'=>(int)round(100*$passed/count($cases)),'feedback'=>"Пройдено тестов: $passed / ".count($cases),'results'=>$results];
+    }
+}
