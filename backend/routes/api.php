@@ -1,11 +1,19 @@
 <?php
 
-use App\Http\Controllers\Api\{AuthController, DashboardController, CourseController, LearningController, AdaptiveController, TeachingController};
+use App\Http\Controllers\Api\{AuthController, DashboardController, CourseController, LearningController, AdaptiveController, TeachingController, WorkspaceController};
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/materials/{material}/workspace', [WorkspaceController::class,'show']);
+    Route::post('/materials/{material}/attachments', [WorkspaceController::class,'upload']);
+    Route::get('/materials/{material}/attachments/{id}', [WorkspaceController::class,'download']);
+    Route::get('/materials/{material}/attachments/{id}/preview', [WorkspaceController::class,'preview']);
+    Route::delete('/materials/{material}/attachments/{id}', [WorkspaceController::class,'remove']);
+    Route::put('/materials/{material}/task', [WorkspaceController::class,'configure']);
+    Route::post('/materials/{material}/submissions', [WorkspaceController::class,'submit'])->middleware('throttle:6,1');
+    Route::put('/materials/{material}/submissions/{id}', [WorkspaceController::class,'review']);
     Route::get('/user', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/courses', [CourseController::class, 'index']);
@@ -21,6 +29,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
 Route::middleware(['auth:sanctum','role:teacher'])->prefix('teaching')->group(function () {
     Route::get('/', [TeachingController::class,'index']);
+    Route::get('/reviews', [\App\Http\Controllers\Api\ReviewQueueController::class,'index']);
+    Route::get('/judge-status', [\App\Http\Controllers\Api\ReviewQueueController::class,'judge']);
     Route::post('/content/{kind}', [TeachingController::class,'save']);
     Route::put('/content/{kind}/{id}', [TeachingController::class,'save']);
     Route::delete('/content/{kind}/{id}', [TeachingController::class,'remove']);

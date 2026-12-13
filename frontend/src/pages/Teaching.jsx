@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Accordion, Alert, Button, Card, Form, Modal, Spinner, Stack } from 'react-bootstrap'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 
 const specs = {
@@ -82,7 +83,7 @@ export default function Teaching() {
       {add('modules', c.id)}{[...c.modules].sort((a,b) => a.position-b.position).map(m => <Card key={m.id} className="mt-3"><Card.Body><h2 className="h5">{m.title}</h2>{actions('modules', m)}<div className="my-2">{add('topics', m.id)}</div>
       <Accordion alwaysOpen>{[...m.topics].sort((a,b) => a.position-b.position).map(t => <Accordion.Item key={t.id} eventKey={String(t.id)}><Accordion.Header>{t.title}</Accordion.Header><Accordion.Collapse eventKey={String(t.id)} mountOnEnter unmountOnExit><div className="accordion-body">{actions('topics', t)}
         <details className="my-3"><summary>Предшествующие темы</summary>{topics.filter(p => p.id !== t.id).map(p => <Form.Check key={p.id} disabled={busy} label={`${p.course} / ${p.title}`} checked={t.prerequisites.some(x => x.id === p.id)} onChange={e => mutate('put', `api/teaching/topics/${t.id}/prerequisite`, { prerequisite_id: p.id, linked: e.target.checked })}/>)}</details>
-        <h3 className="h6">Материалы</h3>{add('materials', t.id)}{t.materials.map(a => <Card key={a.id} className="my-2"><Card.Body><strong>{a.title}</strong><p className="small text-secondary">{a.type === 'theory' ? 'Теория' : 'Практика'} · {a.difficulty}</p><p style={{whiteSpace:'pre-wrap'}}>{a.content}</p>{actions('materials', a)}</Card.Body></Card>)}
+        <h3 className="h6">Материалы</h3>{add('materials', t.id)}{t.materials.map(a => <Card key={a.id} className="my-2"><Card.Body><strong>{a.title}</strong><p className="small text-secondary">{a.type === 'theory' ? 'Теория' : 'Практика'} · {a.difficulty}</p><p style={{whiteSpace:'pre-wrap'}}>{a.content}</p>{actions('materials', a)}<Link className="btn btn-outline-primary btn-sm mt-2" to={`/materials/${a.id}`}>Файлы и задания</Link></Card.Body></Card>)}
         <h3 className="h6 mt-3">Тесты</h3>{add('quizzes', t.id)}{t.quizzes.map(q => <Card key={q.id} className="my-2"><Card.Body><strong>{q.title}</strong>{actions('quizzes', q, null, q.locked)}{q.locked ? <p className="small text-secondary mt-2">Есть попытки: вопросы защищены от изменений.</p> : <div className="my-2">{add('questions', q.id)}</div>}{q.questions.map(x => <details key={x.id} className="my-2"><summary>{x.text}</summary><ul>{x.options.map(o => <li key={o.id}>{o.text}{o.is_correct ? ' ✓' : ''}</li>)}</ul>{actions('questions', x, q.id, q.locked)}</details>)}</Card.Body></Card>)}
       </div></Accordion.Collapse></Accordion.Item>)}</Accordion></Card.Body></Card>)}
     </div></Accordion.Collapse></Accordion.Item>)}</Accordion>}

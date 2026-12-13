@@ -1,0 +1,52 @@
+<?php
+namespace App\Http\Controllers\Api;
+use App\Http\Controllers\Controller;
+use App\Models\{Material, MaterialProgress};
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB, Storage, Http};
+use Illuminate\Support\Str;
+class WorkspaceController extends Controller {
+    private function access(Request $r, Material $m, bool $write=false): void {
+        $u=$r->user(); $c=$m->topic->module->course;
+        abort_unless(($u->role==='teacher' && $c->teacher_id==$u->id) || (!$write && ($u->role==='admin' || ($u->role==='student' && $u->courses()->where('courses.id',$c->id)->exists()))),403);
+    }
+    private function task(Material $m) { return DB::table('practice_tasks')->where('material_id',$m->id)->first(); }
+    public function show(Request $r, Material $material) {
+        $this->access($r,$material); $task=$this->task($material); $teacher=$r->user()->role==='teacher';
+        if($r->user()->role==='student') DB::table('material_views')->upsert([['material_id'=>$material->id,'user_id'=>$r->user()->id,'viewed_at'=>now()]],['material_id','user_id'],['viewed_at']);
+        $submissions=[];
+        if($task) { $task->cases=json_decode($task->cases,true); $task->case_count=count($task->cases); if(!$teacher) $task->cases=array_values(array_filter($task->cases,fn($c)=>!$c['hidden']));
+            $q=DB::table('practice_submissions')->join('users','users.id','=','practice_submissions.user_id')->where('practice_task_id',$task->id);
+            if(!$teacher) $q->where('user_id',$r->user()->id);
+            $submissions=$q->select('practice_submissions.*','users.name')->latest('practice_submissions.id')->limit(100)->get(); }
+        return response()->json(['material'=>$material,'attachments'=>DB::table('material_attachments')->where('material_id',$material->id)->get(['id','name','extension','size']),'task'=>$task,'submissions'=>$submissions,'judge_enabled'=>(bool)config('judge.url')])->header('Cache-Control','private, no-store');
+    }
+    public function upload(Request $r, Material $material) {
+        $this->access($r,$material,true); $r->validate(['file'=>'required|file|max:20480']); $f=$r->file('file'); $ext=strtolower($f->getClientOriginalExtension());
+        abort_unless(in_array($ext,['pdf','docx','pptx','xlsx','ipynb','js','py','php','sql','html','css','txt','md','json','csv','zip','png','jpg','jpeg','webp'],true),422,'Недопустимый формат.');
+        $path=$f->storeAs('learning',Str::uuid().'.'.$ext,'local'); abort_unless($path,500);
+        try { DB::table('material_attachments')->insert(['material_id'=>$material->id,'name'=>Str::limit(basename(str_replace('\\','/',$f->getClientOriginalName())),240,''),'path'=>$path,'extension'=>$ext,'size'=>$f->getSize(),'created_at'=>now(),'updated_at'=>now()]); } catch(\Throwable $e) { Storage::disk('local')->delete($path); throw $e; }
+        return response()->json(['saved'=>true],201);
+    }
+    private function attachment(Material $m,int $id) { $a=DB::table('material_attachments')->where('material_id',$m->id)->where('id',$id)->first(); abort_unless($a,404); return $a; }
+    public function download(Request $r, Material $material,int $id) { $this->access($r,$material); $a=$this->attachment($material,$id); return Storage::disk('local')->download($a->path,$a->name,['Content-Type'=>'application/octet-stream','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store']); }
+    public function preview(Request $r, Material $material,int $id) { $this->access($r,$material); $a=$this->attachment($material,$id); abort_if($a->size>2*1024*1024,422,'Файл слишком большой для просмотра.'); abort_unless(in_array($a->extension,['ipynb','js','py','php','sql','html','css','txt','md','json','csv']),422,'Доступно скачивание.'); $text=Storage::disk('local')->get($a->path); abort_unless(is_string($text)&&mb_check_encoding($text,'UTF-8'),422,'Нужен UTF-8.'); return response()->json(['text'=>$text]); }
+    public function remove(Request $r, Material $material,int $id) { $this->access($r,$material,true); $a=$this->attachment($material,$id); DB::table('material_attachments')->where('id',$id)->delete(); Storage::disk('local')->delete($a->path); return response()->noContent(); }
+    public function configure(Request $r, Material $material) {
+        $this->access($r,$material,true); abort_unless($material->type==='practice',422);
+        $v=$r->validate(['language'=>'required|in:javascript,python,php,sql,html,text','starter'=>'nullable|string|max:50000','cases'=>'present|array|max:10','cases.*.input'=>'present|nullable|string|max:4000','cases.*.expected'=>'present|nullable|string|max:4000','cases.*.hidden'=>'required|boolean']);
+        DB::transaction(function() use($material,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); abort_if($task && DB::table('practice_submissions')->where('practice_task_id',$task->id)->exists(),409,'Есть решения. Создайте новый материал.'); DB::table('practice_tasks')->updateOrInsert(['material_id'=>$material->id],['language'=>$v['language'],'starter'=>$v['starter']??'','cases'=>json_encode($v['cases'],JSON_THROW_ON_ERROR),'updated_at'=>now()]); });
+        return response()->noContent();
+    }
+    public function submit(Request $r,Material $material) {
+        $this->access($r,$material); abort_unless($r->user()->role==='student' && $material->type==='practice',403); $v=$r->validate(['code'=>'required|string|max:50000']);
+        [$task,$id]=DB::transaction(function() use($material,$r,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); if(!$task) { DB::table('practice_tasks')->insert(['material_id'=>$material->id,'language'=>'text','starter'=>'','cases'=>'[]','created_at'=>now(),'updated_at'=>now()]); $task=$this->task($material); } $id=DB::table('practice_submissions')->insertGetId(['practice_task_id'=>$task->id,'user_id'=>$r->user()->id,'code'=>$v['code'],'status'=>'processing','created_at'=>now(),'updated_at'=>now()]); return [$task,$id]; });
+        $cases=json_decode($task->cases,true); $language=config('judge.languages')[$task->language]??null; $score=null; $status='pending'; $feedback='Ожидает проверки преподавателем.';
+        if(config('judge.url') && $language && count($cases)) {
+            try { $passed=0; foreach($cases as $c) { $client=Http::timeout(15)->connectTimeout(3)->acceptJson(); if(config('judge.token')) $client=$client->withHeaders(['X-Auth-Token'=>config('judge.token')]); $res=$client->post(rtrim(config('judge.url'),'/').'/submissions?base64_encoded=true&wait=true',['source_code'=>base64_encode($v['code']),'language_id'=>$language,'stdin'=>base64_encode($c['input']??''),'expected_output'=>base64_encode($c['expected']??''),'cpu_time_limit'=>2,'wall_time_limit'=>5,'memory_limit'=>128000,'max_file_size'=>128,'enable_network'=>false])->throw()->json(); $s=$res['status']['id']??0; if(!in_array($s,[3,4,5,6,7,8,9,10,11,12],true)) throw new \RuntimeException('Judge unavailable'); $passed+=(int)($s===3); } $score=(int)round(100*$passed/count($cases)); $status='graded'; $feedback="Пройдено тестов: $passed / ".count($cases); } catch(\Throwable $e) { $feedback='Автопроверка недоступна. Решение передано преподавателю.'; }
+        }
+        DB::transaction(function() use($id,$r,$score,$status,$feedback,$material) { DB::table('practice_submissions')->where('id',$id)->update(['status'=>$status,'score'=>$score,'feedback'=>$feedback,'updated_at'=>now()]); if($score===100) $this->complete($material->id,$r->user()->id); }); return response()->json(['id'=>$id,'score'=>$score,'status'=>$status,'feedback'=>$feedback],201);
+    }
+    private function complete(int $mid,int $uid): void { MaterialProgress::upsert([['material_id'=>$mid,'user_id'=>$uid,'completed_at'=>now()]],['material_id','user_id'],['completed_at']); }
+    public function review(Request $r,Material $material,int $id) { $this->access($r,$material,true); $v=$r->validate(['score'=>'required|integer|min:0|max:100','feedback'=>'nullable|string|max:5000']); $task=$this->task($material); abort_unless($task,404); DB::transaction(function() use($task,$id,$v,$material) { $s=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$id)->lockForUpdate()->first(); abort_unless($s,404); abort_if($s->status==='processing',409,'Проверка ещё выполняется.'); DB::table('practice_submissions')->where('id',$id)->update(['score'=>$v['score'],'feedback'=>$v['feedback']??'','status'=>'graded','updated_at'=>now()]); if($v['score']>=60) $this->complete($material->id,$s->user_id); }); return response()->noContent(); }
+}

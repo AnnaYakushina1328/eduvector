@@ -13,6 +13,7 @@ class LearningController extends Controller
     public function complete(Request $request, Material $material)
     {
         LearningAccess::student($request->user(), $material->topic->module->course);
+        abort_unless($material->type === 'theory', 422, 'Практика засчитывается после проверки решения.');
         $now = now();
         MaterialProgress::upsert([['material_id' => $material->id, 'user_id' => $request->user()->id, 'completed_at' => $now]], ['material_id', 'user_id'], ['completed_at']);
         return response()->json(['completed' => true]);

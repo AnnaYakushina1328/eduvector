@@ -1,44 +1,13 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Accordion, Alert, Button, Card, ProgressBar } from 'react-bootstrap'
+import { Accordion, Alert, Button, ProgressBar } from 'react-bootstrap'
 import { ArrowLeft, BookOpen, CheckCircle2, RefreshCw } from 'lucide-react'
 import { AuthContext } from '../contexts/AuthContext'
 import { api } from '../api/client'
 
-function MaterialCard({ material, student, onComplete }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
-  const done = material.progress?.some((progress) => progress.completed_at)
-
-  async function complete() {
-    setBusy(true)
-    setError(false)
-    try {
-      await api.post(`api/materials/${material.id}/complete`)
-      onComplete(material.id)
-    } catch {
-      setError(true)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Card className="mb-3">
-      <Card.Body>
-        <div className="d-flex justify-content-between align-items-start gap-3 flex-wrap">
-          <div>
-            <Card.Title className="h6 mb-1">{material.title}</Card.Title>
-            <Card.Subtitle className="small text-secondary mb-3">{material.type === 'theory' ? 'Теория' : 'Практика'} · Сложность: {material.difficulty}</Card.Subtitle>
-          </div>
-          {done && <div className="badge-soft"><CheckCircle2 size={14}/> изучено</div>}
-        </div>
-        <Card.Text style={{ whiteSpace: 'pre-wrap' }}>{material.content}</Card.Text>
-        {student && <Button size="sm" variant={done ? 'success' : 'outline-primary'} disabled={busy || done} onClick={complete}>{done ? 'Изучено' : 'Отметить изученным'}</Button>}
-        {error && <Alert variant="danger" className="mt-3 mb-0">Не удалось сохранить прогресс.</Alert>}
-      </Card.Body>
-    </Card>
-  )
+function MaterialCard({ material }) {
+  const done = material.progress?.some(p => p.completed_at)
+  return <Link className="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3" to={`/materials/${material.id}`}><span>{material.title}<small className="d-block text-secondary">{material.type === 'theory' ? 'Теория' : 'Практика'}</small></span><span>{done ? <CheckCircle2 size={18}/> : '→'}</span></Link>
 }
 
 export default function CourseDetail() {
@@ -65,22 +34,6 @@ export default function CourseDetail() {
   const course = result?.data
   const materials = useMemo(() => course ? course.modules.flatMap((module) => module.topics.flatMap((topic) => topic.materials)) : [], [course])
   const completed = materials.filter((material) => material.progress?.some((progress) => progress.completed_at)).length
-
-  function onComplete(materialId) {
-    setResult((prev) => ({
-      ...prev,
-      data: {
-        ...prev.data,
-        modules: prev.data.modules.map((module) => ({
-          ...module,
-          topics: module.topics.map((topic) => ({
-            ...topic,
-            materials: topic.materials.map((material) => material.id === materialId ? { ...material, progress: [{ completed_at: new Date().toISOString() }] } : material),
-          })),
-        })),
-      },
-    }))
-  }
 
   if (!result || result.id !== id) return <div className="inline-spinner"><div className="spinner-border" role="status"/></div>
   if (result.error) return <Alert variant="danger">Дисциплина недоступна. <Button variant="link" onClick={() => setRevision((n) => n + 1)}>Повторить</Button> <Link to="/courses">Назад</Link></Alert>
@@ -113,7 +66,7 @@ export default function CourseDetail() {
               {module.topics.map((topic) => (
                 <section key={topic.id} className="mb-4">
                   <h2 className="h5 mb-3">{topic.title}</h2>
-                  {topic.materials.map((material) => <MaterialCard key={material.id} material={material} student={student} onComplete={onComplete}/>) }
+                  {topic.materials.map((material) => <MaterialCard key={material.id} material={material}/>) }
                   {topic.quizzes?.length > 0 && (
                     <div className="card-actions">
                       {topic.quizzes.map((quiz) => student ? <Link key={quiz.id} className="btn btn-primary btn-sm" to={`/quizzes/${quiz.id}`}>{quiz.title}</Link> : <div key={quiz.id} className="badge-soft">{quiz.title}</div>)}

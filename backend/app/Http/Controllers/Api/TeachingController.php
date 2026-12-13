@@ -54,6 +54,7 @@ class TeachingController extends Controller
             if ($fk) $this->owned($r,$parentClass::findOrFail($data[$fk]));
             else $data['teacher_id']=$r->user()->id;
         }
+        if ($id && $model instanceof Material && $model->type !== $data['type']) abort_if(DB::table('practice_tasks')->where('material_id',$id)->exists(),409,'У материала есть настройки практики.');
         if ($id && $model instanceof Quiz) {
             DB::transaction(function () use ($model,$data) {
                 $model->newQuery()->whereKey($model->id)->lockForUpdate()->firstOrFail();
@@ -66,7 +67,7 @@ class TeachingController extends Controller
         $spec=$this->resources()[$kind] ?? null; abort_unless($spec,404);
         $model=$spec[0]::findOrFail($id); $this->owned($r,$model);
         // Protect historical scores and completed materials, including descendants.
-        if ($model instanceof Material) abort_if($model->progress()->exists(),409,'Материал уже изучался.');
+        if ($model instanceof Material) abort_if($model->progress()->exists() || DB::table('practice_tasks')->where('material_id',$id)->exists() || DB::table('material_attachments')->where('material_id',$id)->exists(),409,'Материал содержит вложения, настройки или результаты.');
         elseif ($model instanceof Quiz) {
             return DB::transaction(function () use ($model) {
                 $model->newQuery()->whereKey($model->id)->lockForUpdate()->firstOrFail();
@@ -79,6 +80,8 @@ class TeachingController extends Controller
             elseif ($model instanceof Module) $topics->where('module_id',$id);
             else $topics->whereHas('module',fn($q)=>$q->where('course_id',$id));
             $ids=$topics->pluck('id');
+            $materialIds=Material::whereIn('topic_id',$ids)->pluck('id');
+            abort_if(DB::table('practice_tasks')->whereIn('material_id',$materialIds)->exists() || DB::table('material_attachments')->whereIn('material_id',$materialIds)->exists(),409,'Существуют вложения или практические задания.');
             abort_if(QuizAttempt::whereHas('quiz',fn($q)=>$q->whereIn('topic_id',$ids))->exists() || MaterialProgress::whereHas('material',fn($q)=>$q->whereIn('topic_id',$ids))->exists(),409,'Существуют результаты обучения. Удаление запрещено.');
         }
         $model->delete(); return response()->noContent();
