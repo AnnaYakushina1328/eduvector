@@ -34,6 +34,8 @@ class CourseController extends Controller
             'modules' => fn ($q) => $q->orderBy('position')->orderBy('id'),
             'modules.topics' => fn ($q) => $q->orderBy('position')->orderBy('id'),
             'modules.topics.materials' => fn ($q) => $q->orderBy('id'),
+            'modules.topics.quizzes',
+            'modules.topics.materials.progress' => fn ($q) => $q->where('user_id', $user->id),
         ]));
     }
 }

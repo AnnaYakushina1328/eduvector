@@ -6,10 +6,12 @@ import Dashboard from './pages/Dashboard'
 import Users from './pages/Users'
 import Courses from './pages/Courses'
 import CourseDetail from './pages/CourseDetail'
+import QuizPage from './pages/QuizPage'
+import Grades from './pages/Grades'
 import Shell from './layouts/Shell'
 export default function App() {
   const { user, loading } = useContext(AuthContext)
   if (loading) return <div className="p-5">Загрузка…</div>
   if (!user) return <Login/>
-  return <Routes><Route element={<Shell/>}><Route index element={<Dashboard/>}/><Route path="courses" element={<Courses/>}/><Route path="courses/:id" element={<CourseDetail/>}/>{user.role === 'admin' && <Route path="users" element={<Users/>}/>}<Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes>
+  return <Routes><Route element={<Shell/>}><Route index element={<Dashboard/>}/><Route path="courses" element={<Courses/>}/><Route path="courses/:id" element={<CourseDetail/>}/><Route path="grades" element={<Grades/>}/>{user.role === 'student' && <Route path="quizzes/:id" element={<QuizPage/>}/>}{user.role === 'admin' && <Route path="users" element={<Users/>}/>}<Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes>
 }

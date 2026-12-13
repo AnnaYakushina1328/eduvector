@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{AuthController, DashboardController, CourseController};
+use App\Http\Controllers\Api\{AuthController, DashboardController, CourseController, LearningController};
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
@@ -10,6 +10,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/courses', [CourseController::class, 'index']);
     Route::get('/courses/{course}', [CourseController::class, 'show']);
+    Route::post('/materials/{material}/complete', [LearningController::class, 'complete']);
+    Route::get('/quizzes/{quiz}', [LearningController::class, 'quiz']);
+    Route::post('/quizzes/{quiz}/submit', [LearningController::class, 'submit']);
+    Route::get('/attempts', [LearningController::class, 'history']);
     Route::get('/dashboard', DashboardController::class)->middleware('role:student,teacher,admin');
     Route::get('/admin/users', fn () => User::with('group')->orderBy('name')->get())->middleware('role:admin');
 });

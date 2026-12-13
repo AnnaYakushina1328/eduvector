@@ -30,6 +30,9 @@ class EduVectorDemoSeeder extends Seeder
             foreach ([[$variables, 'let и const', 'let позволяет менять значение переменной, const запрещает повторное присваивание.'], [$conditions, 'Условие if', 'if выполняет блок кода, если условие истинно.'], [$loops, 'Цикл for', 'Цикл for повторяет блок кода. Например: for (let i = 0; i < 3; i++) { console.log(i); }']] as [$topic, $title, $content]) {
                 Material::firstOrCreate(['topic_id' => $topic->id, 'title' => $title], ['type' => 'theory', 'difficulty' => 1, 'content' => $content]);
             }
+            foreach ([[$variables, 'Практика: переменные', 'Объявите переменную через let, измените её значение и выведите результат.'], [$conditions, 'Практика: условия', 'Напишите условие, которое проверяет, больше ли число нуля.'], [$loops, 'Практика: циклы', 'Выведите числа от 1 до 5 с помощью for.']] as [$topic, $title, $content]) {
+                Material::firstOrCreate(['topic_id' => $topic->id, 'title' => $title], ['type' => 'practice', 'difficulty' => 2, 'content' => $content]);
+            }
             $quiz = Quiz::firstOrCreate(['topic_id' => $loops->id, 'title' => 'Проверка знаний: циклы']);
             $question = Question::firstOrCreate(['quiz_id' => $quiz->id, 'text' => 'Сколько раз выполнится for (let i = 0; i < 3; i++)?']);
             foreach (['2' => false, '3' => true, '4' => false] as $answer => $correct) {

@@ -1,0 +1,73 @@
+<?php
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\{Material, MaterialProgress, Quiz, QuizAttempt};
+use App\Services\LearningAccess;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class LearningController extends Controller
+{
+    public function complete(Request $request, Material $material)
+    {
+        LearningAccess::student($request->user(), $material->topic->module->course);
+        $now = now();
+        MaterialProgress::upsert([['material_id' => $material->id, 'user_id' => $request->user()->id, 'completed_at' => $now]], ['material_id', 'user_id'], ['completed_at']);
+        return response()->json(['completed' => true]);
+    }
+
+    public function quiz(Request $request, Quiz $quiz)
+    {
+        LearningAccess::student($request->user(), $quiz->topic->module->course);
+        return response()->json($quiz->load(['questions' => fn ($q) => $q->orderBy('position')->orderBy('id'), 'questions.options']));
+    }
+
+    public function submit(Request $request, Quiz $quiz)
+    {
+        LearningAccess::student($request->user(), $quiz->topic->module->course);
+        $input = $request->validate(['answers' => 'required|array', 'answers.*.question_id' => 'required|integer|distinct', 'answers.*.option_id' => 'required|integer']);
+        $questions = $quiz->questions()->with('options')->get();
+        $answers = collect($input['answers'])->keyBy('question_id');
+        if ($questions->isEmpty() || $answers->count() !== $questions->count()) {
+            throw ValidationException::withMessages(['answers' => 'Ответьте на все вопросы теста.']);
+        }
+        $rows = [];
+        foreach ($questions as $question) {
+            $option = $question->options->firstWhere('id', $answers->get($question->id)['option_id'] ?? null);
+            if (!$option) {
+                throw ValidationException::withMessages(['answers' => 'Вариант ответа не относится к вопросу.']);
+            }
+            $rows[] = ['question_id' => $question->id, 'question_option_id' => $option->id, 'is_correct' => $option->is_correct];
+        }
+        $correct = count(array_filter($rows, fn ($row) => $row['is_correct']));
+        $score = round(100 * $correct / count($rows), 2);
+        $attempt = DB::transaction(function () use ($request, $quiz, $rows, $correct, $score) {
+            $attempt = $quiz->attempts()->create(['user_id' => $request->user()->id, 'correct_count' => $correct, 'question_count' => count($rows), 'score' => $score, 'submitted_at' => now()]);
+            $attempt->answers()->createMany($rows);
+            return $attempt;
+        });
+        return response()->json($this->graded($attempt), 201);
+    }
+
+    private function graded(QuizAttempt $attempt): array
+    {
+        $score = $attempt->score;
+        return [...$attempt->toArray(), 'grade' => match (true) { $score >= 90 => 5, $score >= 75 => 4, $score >= 60 => 3, default => 2 }];
+    }
+
+    public function history(Request $request)
+    {
+        $user = $request->user();
+        $query = QuizAttempt::query()->whereNotNull('submitted_at')->with(['quiz.topic.module.course', 'user:id,name']);
+        if ($user->role === 'student') {
+            $query->where('user_id', $user->id);
+        } elseif ($user->role === 'teacher') {
+            $query->whereHas('quiz.topic.module.course', fn ($q) => $q->where('teacher_id', $user->id));
+        } else {
+            abort_unless($user->role === 'admin', 403);
+        }
+        return response()->json($query->latest('submitted_at')->orderByDesc('id')->get()->map(fn ($attempt) => $this->graded($attempt)));
+    }
+}
