@@ -6,8 +6,11 @@ use App\Models\{MaterialProgress, QuizAttempt, Topic, User};
 
 class RecommendationEngine
 {
-    public function build(User $user): array
+    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85): array
     {
+        if ($testWeight < 0 || $testWeight > 1 || $decay < 0 || $decay > 1) {
+            throw new \InvalidArgumentException("Weights must be between zero and one.");
+        }
         $courseIds = $user->courses()->pluck('courses.id');
         $topics = Topic::query()->whereHas('module', fn ($q) => $q->whereIn('course_id', $courseIds))
             ->with(['module.course', 'materials', 'quizzes:id,topic_id,title', 'prerequisites:id'])
@@ -28,7 +31,7 @@ class RecommendationEngine
             $count = $topic->materials->count();
             $done = $topic->materials->filter(fn ($m) => $completed->has($m->id))->count();
             $progress = $count ? 100 * $done / $count : null;
-            $mastery = $test === null ? null : ($progress === null ? $test : .8 * $test + .2 * $progress);
+            $mastery = $test === null ? null : ($progress === null ? $test : $testWeight * $test + (1 - $testWeight) * $progress);
             $nodes[$topic->id] = ['id' => $topic->id, 'title' => $topic->title, 'course_id' => $topic->module->course_id,
                 'course' => $topic->module->course->title, 'test_score' => $test === null ? null : round($test, 2),
                 'mastery' => $mastery === null ? null : round($mastery, 2), 'progress' => $progress === null ? null : round($progress, 2),
@@ -40,7 +43,7 @@ class RecommendationEngine
         }
         // Propagate each measured deficit along shortest prerequisite paths. Visited set prevents cycles.
         foreach ($nodes as $id => $node) {
-            if ($node['mastery'] === null || $node['mastery'] >= 80) continue;
+            if (!$useGraph || $node['mastery'] === null || $node['mastery'] >= 80) continue;
             $queue = [[$id, 0]]; $visited = [$id => true];
             for ($i = 0; $i < count($queue); $i++) {
                 [$current, $distance] = $queue[$i];
@@ -49,7 +52,7 @@ class RecommendationEngine
                     $visited[$parent] = true; $queue[] = [$parent, $distance + 1];
                     $k = $nodes[$parent]['mastery'];
                     if ($k !== null && $k >= 80) continue;
-                    $priority = (100 - $node['mastery']) / 100 * pow(.85, $distance + 1) * ($k === null ? .85 : (100 - $k) / 100);
+                    $priority = (100 - $node['mastery']) / 100 * pow($decay, $distance + 1) * ($k === null ? .85 : (100 - $k) / 100);
                     if ($priority > ($needs[$parent]['weight'] ?? 0)) $needs[$parent] = ['weight' => $priority, 'reason' => 'Предшествующая тема для «'.$node['title'].'». '.($k === null ? 'Знания ещё не проверены.' : 'Обнаружен пробел в знаниях.')];
                 }
             }

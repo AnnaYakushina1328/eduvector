@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { lazy, Suspense, useContext } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AuthContext } from './contexts/AuthContext'
 import Login from './pages/Login'
@@ -8,12 +8,12 @@ import Courses from './pages/Courses'
 import CourseDetail from './pages/CourseDetail'
 import QuizPage from './pages/QuizPage'
 import Grades from './pages/Grades'
-import Adaptive from './pages/Adaptive'
 import Teaching from './pages/Teaching'
 import Shell from './layouts/Shell'
+const Adaptive = lazy(() => import('./pages/Adaptive'))
 export default function App() {
   const { user, loading } = useContext(AuthContext)
   if (loading) return <div className="p-5">Загрузка…</div>
   if (!user) return <Login/>
-  return <Routes><Route element={<Shell/>}><Route index element={<Dashboard/>}/><Route path="courses" element={<Courses/>}/><Route path="courses/:id" element={<CourseDetail/>}/><Route path="grades" element={<Grades/>}/>{user.role === 'student' && <><Route path="quizzes/:id" element={<QuizPage/>}/><Route path="recommendations" element={<Adaptive mode="recommendations"/>}/><Route path="knowledge" element={<Adaptive mode="knowledge"/>}/></>}{user.role === 'teacher' && <Route path="teaching" element={<Teaching/>}/>} {user.role === 'admin' && <Route path="users" element={<Users/>}/>}<Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes>
+  return <Routes><Route element={<Shell/>}><Route index element={<Dashboard/>}/><Route path="courses" element={<Courses/>}/><Route path="courses/:id" element={<CourseDetail/>}/><Route path="grades" element={<Grades/>}/>{user.role === 'student' && <><Route path="quizzes/:id" element={<QuizPage/>}/><Route path="recommendations" element={<Suspense fallback={<div className="p-4">Загрузка…</div>}><Adaptive mode="recommendations"/></Suspense>}/><Route path="knowledge" element={<Suspense fallback={<div className="p-4">Загрузка…</div>}><Adaptive mode="knowledge"/></Suspense>}/></>}{user.role === 'teacher' && <Route path="teaching" element={<Teaching/>}/>} {user.role === 'admin' && <Route path="users" element={<Users/>}/>}<Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes>
 }
