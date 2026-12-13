@@ -28,6 +28,8 @@ class LearningController extends Controller
     {
         LearningAccess::student($request->user(), $quiz->topic->module->course);
         $input = $request->validate(['answers' => 'required|array', 'answers.*.question_id' => 'required|integer|distinct', 'answers.*.option_id' => 'required|integer']);
+        return DB::transaction(function () use ($request, $quiz, $input) {
+        $quiz->newQuery()->whereKey($quiz->id)->lockForUpdate()->firstOrFail();
         $questions = $quiz->questions()->with('options')->get();
         $answers = collect($input['answers'])->keyBy('question_id');
         if ($questions->isEmpty() || $answers->count() !== $questions->count()) {
@@ -49,6 +51,7 @@ class LearningController extends Controller
             return $attempt;
         });
         return response()->json($this->graded($attempt), 201);
+        });
     }
 
     private function graded(QuizAttempt $attempt): array

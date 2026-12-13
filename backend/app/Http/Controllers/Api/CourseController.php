@@ -16,7 +16,7 @@ class CourseController extends Controller
             'admin' => Course::query(),
             default => abort(403),
         };
-        return response()->json($query->with('teacher:id,name')->withCount('modules')->orderBy('title')->get());
+        return response()->json($query->with('teacher:id,name')->withCount('modules')->orderBy('title')->get())->header('Cache-Control', 'private, no-store');
     }
 
     public function show(Request $request, Course $course)
@@ -36,6 +36,6 @@ class CourseController extends Controller
             'modules.topics.materials' => fn ($q) => $q->orderBy('id'),
             'modules.topics.quizzes',
             'modules.topics.materials.progress' => fn ($q) => $q->where('user_id', $user->id),
-        ]));
+        ]))->header('Cache-Control', 'private, no-store');
     }
 }
