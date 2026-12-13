@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\{MaterialProgress, QuizAttempt, Topic, User};
+
+class RecommendationEngine
+{
+    public function build(User $user): array
+    {
+        $courseIds = $user->courses()->pluck('courses.id');
+        $topics = Topic::query()->whereHas('module', fn ($q) => $q->whereIn('course_id', $courseIds))
+            ->with(['module.course', 'materials', 'quizzes:id,topic_id,title', 'prerequisites:id'])
+            ->orderBy('module_id')->orderBy('position')->orderBy('id')->get()->keyBy('id');
+        $attempts = QuizAttempt::query()->where('user_id', $user->id)->whereNotNull('submitted_at')
+            ->whereHas('quiz', fn ($q) => $q->whereIn('topic_id', $topics->keys()))
+            ->with('quiz:id,topic_id')->latest('submitted_at')->orderByDesc('id')->get()->groupBy(fn ($a) => $a->quiz->topic_id);
+        $completed = MaterialProgress::where('user_id', $user->id)->whereNotNull('completed_at')
+            ->whereIn('material_id', $topics->flatMap(fn ($t) => $t->materials->pluck('id')))->pluck('material_id')->flip();
+        $nodes = []; $edges = []; $parents = []; $needs = [];
+        foreach ($topics as $topic) {
+            $recent = $attempts->get($topic->id, collect())->take(3)->values();
+            $weight = 0; $sum = 0;
+            foreach ($recent as $i => $attempt) {
+                $w = 3 - $i; $weight += $w; $sum += $w * $attempt->score;
+            }
+            $test = $weight ? $sum / $weight : null;
+            $count = $topic->materials->count();
+            $done = $topic->materials->filter(fn ($m) => $completed->has($m->id))->count();
+            $progress = $count ? 100 * $done / $count : null;
+            $mastery = $test === null ? null : ($progress === null ? $test : .8 * $test + .2 * $progress);
+            $nodes[$topic->id] = ['id' => $topic->id, 'title' => $topic->title, 'course_id' => $topic->module->course_id,
+                'course' => $topic->module->course->title, 'test_score' => $test === null ? null : round($test, 2),
+                'mastery' => $mastery === null ? null : round($mastery, 2), 'progress' => $progress === null ? null : round($progress, 2),
+                'attempts_used' => $recent->count(), 'quizzes' => $topic->quizzes->toArray()];
+            $parents[$topic->id] = $topic->prerequisites->pluck('id')->filter(fn ($id) => $topics->has($id))->values()->all();
+            foreach ($parents[$topic->id] as $id) $edges[] = ['source' => $id, 'target' => $topic->id];
+            if ($mastery !== null && $mastery < 80) $needs[$topic->id] = ['weight' => (100 - $mastery) / 100, 'reason' => 'Низкий уровень освоения текущей темы.'];
+            elseif ($mastery === null) $needs[$topic->id] = ['weight' => .25, 'reason' => 'Недостаточно результатов тестирования; требуется первичная проверка.'];
+        }
+        // Propagate each measured deficit along shortest prerequisite paths. Visited set prevents cycles.
+        foreach ($nodes as $id => $node) {
+            if ($node['mastery'] === null || $node['mastery'] >= 80) continue;
+            $queue = [[$id, 0]]; $visited = [$id => true];
+            for ($i = 0; $i < count($queue); $i++) {
+                [$current, $distance] = $queue[$i];
+                foreach ($parents[$current] as $parent) {
+                    if (isset($visited[$parent])) continue;
+                    $visited[$parent] = true; $queue[] = [$parent, $distance + 1];
+                    $k = $nodes[$parent]['mastery'];
+                    if ($k !== null && $k >= 80) continue;
+                    $priority = (100 - $node['mastery']) / 100 * pow(.85, $distance + 1) * ($k === null ? .85 : (100 - $k) / 100);
+                    if ($priority > ($needs[$parent]['weight'] ?? 0)) $needs[$parent] = ['weight' => $priority, 'reason' => 'Предшествующая тема для «'.$node['title'].'». '.($k === null ? 'Знания ещё не проверены.' : 'Обнаружен пробел в знаниях.')];
+                }
+            }
+        }
+        $recommendations = [];
+        foreach ($needs as $id => $need) {
+            $node = $nodes[$id]; $topic = $topics[$id];
+            $target = $node['mastery'] === null || $node['mastery'] < 60 ? 1 : 2;
+            foreach ($topic->materials as $material) {
+                $done = $completed->has($material->id);
+                $fit = 1 / (1 + abs($material->difficulty - $target));
+                $priority = round($need['weight'] * (.65 + .2 * $fit + .15 * ($done ? 0 : 1)), 5);
+                $recommendations[] = ['id' => $material->id, 'kind' => 'material', 'title' => $material->title, 'type' => $material->type,
+                    'topic' => $topic->title, 'course_id' => $node['course_id'], 'priority' => $priority,
+                    'reason' => $need['reason'].' '.($done ? 'Повторите изученный материал.' : 'Материал ещё не отмечен изученным.')];
+            }
+            foreach ($topic->quizzes as $quiz) $recommendations[] = ['id' => $quiz->id, 'kind' => 'quiz', 'title' => $quiz->title,
+                'type' => 'quiz', 'topic' => $topic->title, 'course_id' => $node['course_id'], 'priority' => round($need['weight'] * .6, 5), 'reason' => $need['reason'].' Проверьте знания после повторения.'];
+        }
+        usort($recommendations, fn ($a, $b) => ($b['priority'] <=> $a['priority']) ?: ($a['kind'] <=> $b['kind']) ?: ($a['id'] <=> $b['id']));
+        return ['topics' => array_values($nodes), 'edges' => $edges, 'recommendations' => $recommendations];
+    }
+}
