@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 class RecommendationEngine
 {
-    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85, bool $usePractice = true): array
+    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85, bool $usePractice = true, bool $automaticGraph = false): array
     {
         if ($testWeight < 0 || $testWeight > 1 || $decay < 0 || $decay > 1) {
             throw new \InvalidArgumentException("Weights must be between zero and one.");
@@ -16,6 +16,8 @@ class RecommendationEngine
         $topics = Topic::query()->whereHas('module', fn ($q) => $q->whereIn('course_id', $courseIds))
             ->with(['module.course', 'materials', 'quizzes:id,topic_id,title', 'prerequisites:id'])
             ->orderBy('module_id')->orderBy('position')->orderBy('id')->get()->keyBy('id');
+        $inferred = $automaticGraph ? app(ContentGraph::class)->forCourses($courseIds)['edges'] : [];
+        $inferredParents = collect($inferred)->groupBy('target');
         $attempts = QuizAttempt::query()->where('user_id', $user->id)->whereNotNull('submitted_at')
             ->whereHas('quiz', fn ($q) => $q->whereIn('topic_id', $topics->keys()))
             ->with('quiz:id,topic_id')->latest('submitted_at')->orderByDesc('id')->get()->groupBy(fn ($a) => $a->quiz->topic_id);
@@ -58,7 +60,7 @@ class RecommendationEngine
                 'mastery' => $mastery === null ? null : round($mastery, 2), 'progress' => $progress === null ? null : round($progress, 2),
                 'practice_score' => $practical === null ? null : round($practical, 2), 'practice_tasks_used' => $graded->count(),
                 'attempts_used' => $recent->count(), 'quizzes' => $topic->quizzes->toArray()];
-            $parents[$topic->id] = $topic->prerequisites->pluck('id')->filter(fn ($id) => $topics->has($id))->values()->all();
+            $parents[$topic->id] = $automaticGraph ? $inferredParents->get($topic->id, collect())->pluck('source')->all() : $topic->prerequisites->pluck('id')->filter(fn ($id) => $topics->has($id))->values()->all();
             foreach ($parents[$topic->id] as $id) $edges[] = ['source' => $id, 'target' => $topic->id];
             if ($mastery !== null && $mastery < 80) $needs[$topic->id] = ['weight' => (100 - $mastery) / 100, 'reason' => $practical !== null && $practical < 60 ? 'Низкий результат практических заданий; требуется повторение темы.' : 'Низкий уровень освоения текущей темы.'];
             elseif ($mastery === null) $needs[$topic->id] = ['weight' => .25, 'reason' => 'Недостаточно оценённых результатов; требуется первичная проверка.'];

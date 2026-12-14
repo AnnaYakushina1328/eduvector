@@ -33,6 +33,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class])->
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'role:teacher'])->prefix('teaching')->group(function () {
     Route::get('/', [TeachingController::class,'index']);
+    Route::get('/graph', [TeachingController::class,'graph']);
     Route::get('/reviews', [\App\Http\Controllers\Api\ReviewQueueController::class,'index']);
     Route::get('/judge-status', [\App\Http\Controllers\Api\ReviewQueueController::class,'judge']);
     Route::post('/content/{kind}', [TeachingController::class,'save']);

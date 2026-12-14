@@ -1,0 +1,12 @@
+services:
+  backend:
+    environment:
+      EMBEDDINGS_URL: http://embeddings:8080
+  embeddings:
+    build: ./docker/embeddings
+    volumes:
+      - embeddings_models:/models
+      - ./backend/storage/app/private/learning:/learning/learning:ro
+    restart: unless-stopped
+volumes:
+  embeddings_models:

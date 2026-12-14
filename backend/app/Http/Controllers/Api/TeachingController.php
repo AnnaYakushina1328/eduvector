@@ -35,6 +35,10 @@ class TeachingController extends Controller
     private function unlocked(Quiz $quiz): void {
         abort_if($quiz->attempts()->exists(), 409, 'Тест уже проходили. Создайте новый тест, чтобы сохранить историю оценок.');
     }
+    public function graph(Request $r) {
+        $courses = $this->scope($r)->orderBy('title')->get(['id','title']);
+        return response()->json(['courses'=>$courses] + app(\App\Services\ContentGraph::class)->forCourses($courses->pluck('id')));
+    }
     public function index(Request $r) {
         $courses = $this->scope($r)->with(['modules.topics.materials','modules.topics.quizzes.questions.options','modules.topics.prerequisites:topics.id','students:users.id,name,email'])->get();
         foreach ($courses as $course) foreach ($course->modules as $module) foreach ($module->topics as $topic) foreach ($topic->quizzes as $quiz) {
