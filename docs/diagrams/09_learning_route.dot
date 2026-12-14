@@ -1,0 +1,4 @@
+digraph G {
+graph [bgcolor="white", pad="0.25", nodesep="0.34", ranksep="0.5", fontname="DejaVu Sans", fontsize=12, labelloc=t, compound=true]; node [shape=box, style="rounded,filled", fillcolor="#F5F1E8", color="#9B793D", fontcolor="#25282C", fontname="DejaVu Sans", fontsize=12, margin="0.16,0.12", penwidth=1.1]; edge [color="#66717B", fontcolor="#414951", fontname="DejaVu Sans", fontsize=10, arrowsize=.7];
+rankdir=TB;a[label="Граф знаний + освоение тем + приоритеты"];b[label="Исключить освоенные темы"];c[label="Топологически упорядочить оставшиеся темы\nС учётом приоритета"];d[label="Для каждой темы выбрать действия"];e[label="Теория"];f[label="Практика"];g[label="Тест"];h[label="Индивидуальный маршрут",fillcolor="#E6EFE8",color="#54816C"];a->b->c->d;d->{e f g};{rank=same;e;f;g;}e->h;f->h;g->h;
+}

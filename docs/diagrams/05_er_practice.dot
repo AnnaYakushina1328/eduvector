@@ -1,0 +1,23 @@
+digraph G {
+graph [bgcolor="white", pad="0.25", nodesep="0.34", ranksep="0.5", fontname="DejaVu Sans", fontsize=12, labelloc=t, compound=true]; node [shape=box, style="rounded,filled", fillcolor="#F5F1E8", color="#9B793D", fontcolor="#25282C", fontname="DejaVu Sans", fontsize=12, margin="0.16,0.12", penwidth=1.1]; edge [color="#66717B", fontcolor="#414951", fontname="DejaVu Sans", fontsize=10, arrowsize=.7];
+rankdir=TB; node[shape=record,style=filled,fillcolor="#F9FAFB",color="#748A9C",fontsize=11]; edge[dir=both,arrowtail=none,arrowhead=none,fontsize=9];
+materials[label="{materials|PK id\ltype, due_at\l}"];
+users[label="{users|PK id\l}"];
+material_attachments[label="{material_attachments|PK id\lFK material_id\lname, path, size\l}"];
+material_views[label="{material_views|FK material_id\lFK user_id\lviewed_at\l}"];
+practice_tasks[label="{practice_tasks|PK id\lFK material_id (unique)\llanguage, starter, cases\lsql_setup\l}"];
+practice_submissions[label="{practice_submissions|PK id\lFK practice_task_id\lFK user_id\lcode, status, score\lfeedback, test_results\l}"];
+practice_drafts[label="{practice_drafts|PK/FK material_id\lPK/FK user_id\lcode\l}"];
+learning_notices[label="{learning_notices|PK id\lFK material_id\lFK user_id\lmessage, read_at\l}"];
+materials->material_attachments[taillabel="1",headlabel="0..N",labeldistance=1.5];
+materials->material_views[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->material_views[taillabel="1",headlabel="0..N",labeldistance=1.5];
+materials->practice_tasks[taillabel="1",headlabel="0..1",labeldistance=1.5];
+practice_tasks->practice_submissions[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->practice_submissions[taillabel="1",headlabel="0..N",labeldistance=1.5];
+materials->practice_drafts[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->practice_drafts[taillabel="1",headlabel="0..N",labeldistance=1.5];
+materials->learning_notices[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->learning_notices[taillabel="1",headlabel="0..N",labeldistance=1.5];
+
+}

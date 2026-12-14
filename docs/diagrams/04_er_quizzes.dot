@@ -1,0 +1,20 @@
+digraph G {
+graph [bgcolor="white", pad="0.25", nodesep="0.34", ranksep="0.5", fontname="DejaVu Sans", fontsize=12, labelloc=t, compound=true]; node [shape=box, style="rounded,filled", fillcolor="#F5F1E8", color="#9B793D", fontcolor="#25282C", fontname="DejaVu Sans", fontsize=12, margin="0.16,0.12", penwidth=1.1]; edge [color="#66717B", fontcolor="#414951", fontname="DejaVu Sans", fontsize=10, arrowsize=.7];
+rankdir=TB; node[shape=record,style=filled,fillcolor="#F9FAFB",color="#748A9C",fontsize=11]; edge[dir=both,arrowtail=none,arrowhead=none,fontsize=9];
+topics[label="{topics|PK id\l}"];
+users[label="{users|PK id\l}"];
+quizzes[label="{quizzes|PK id\lFK topic_id\lquestion_limit\l}"];
+questions[label="{questions|PK id\lFK quiz_id\l}"];
+question_options[label="{question_options|PK id\lFK question_id\l}"];
+quiz_attempts[label="{quiz_attempts|PK id\lFK quiz_id\lFK user_id\lscore, grade, is_demo\l}"];
+attempt_answers[label="{attempt_answers|PK id\lFK quiz_attempt_id\lFK question_id\lFK question_option_id\lis_correct\l}"];
+topics->quizzes[taillabel="1",headlabel="0..N",labeldistance=1.5];
+quizzes->questions[taillabel="1",headlabel="0..N",labeldistance=1.5];
+questions->question_options[taillabel="1",headlabel="0..N",labeldistance=1.5];
+quizzes->quiz_attempts[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->quiz_attempts[taillabel="1",headlabel="0..N",labeldistance=1.5];
+quiz_attempts->attempt_answers[taillabel="1",headlabel="0..N",labeldistance=1.5];
+questions->attempt_answers[taillabel="1",headlabel="0..N",labeldistance=1.5];
+question_options->attempt_answers[taillabel="0..1",headlabel="0..N",labeldistance=1.5];
+
+}

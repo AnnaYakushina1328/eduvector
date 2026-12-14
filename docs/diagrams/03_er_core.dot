@@ -1,0 +1,27 @@
+digraph G {
+graph [bgcolor="white", pad="0.25", nodesep="0.34", ranksep="0.5", fontname="DejaVu Sans", fontsize=12, labelloc=t, compound=true]; node [shape=box, style="rounded,filled", fillcolor="#F5F1E8", color="#9B793D", fontcolor="#25282C", fontname="DejaVu Sans", fontsize=12, margin="0.16,0.12", penwidth=1.1]; edge [color="#66717B", fontcolor="#414951", fontname="DejaVu Sans", fontsize=10, arrowsize=.7];
+rankdir=TB; node[shape=record,style=filled,fillcolor="#F9FAFB",color="#748A9C",fontsize=11]; edge[dir=both,arrowtail=none,arrowhead=none,fontsize=9];
+groups[label="{groups|PK id\l}"];
+users[label="{users|PK id\lFK group_id\lrole\lblocked_at\l}"];
+courses[label="{courses|PK id\lFK teacher_id\ltitle\l}"];
+course_enrollments[label="{course_enrollments|FK user_id\lFK course_id\l}"];
+modules[label="{modules|PK id\lFK course_id\l}"];
+topics[label="{topics|PK id\lFK module_id\l}"];
+topic_relations[label="{topic_relations|FK topic_id\lFK prerequisite_id\l}"];
+materials[label="{materials|PK id\lFK topic_id\ltype, difficulty\lcontent, due_at\l}"];
+material_progress[label="{material_progress|FK material_id\lFK user_id\lcompleted_at\l}"];
+recommendations[label="{recommendations|FK user_id\lFK material_id\lpriority, reason\l}"];
+groups->users[taillabel="0..1",headlabel="0..N",labeldistance=1.5];
+users->courses[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->course_enrollments[taillabel="1",headlabel="0..N",labeldistance=1.5];
+courses->course_enrollments[taillabel="1",headlabel="0..N",labeldistance=1.5];
+courses->modules[taillabel="1",headlabel="0..N",labeldistance=1.5];
+modules->topics[taillabel="1",headlabel="0..N",labeldistance=1.5];
+topics->topic_relations[taillabel="1",headlabel="0..N",labeldistance=1.5];
+topics->materials[taillabel="1",headlabel="0..N",labeldistance=1.5];
+materials->material_progress[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->material_progress[taillabel="1",headlabel="0..N",labeldistance=1.5];
+users->recommendations[taillabel="1",headlabel="0..N",labeldistance=1.5];
+materials->recommendations[taillabel="1",headlabel="0..N",labeldistance=1.5];
+
+}
