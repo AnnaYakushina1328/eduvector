@@ -2,16 +2,12 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Form, Modal, Table } from 'react-bootstrap'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import TestResults from '../components/TestResults'
 const statuses={pending:'На проверке',processing:'Выполняется',graded:'Оценено'}
-function CaseSummary({value}) {
-  let rows=value
-  if(typeof value==='string') { try { rows=JSON.parse(value) } catch { rows=[] } }
-  return Array.isArray(rows)&&rows.length>0?<div className="mb-3">{rows.map(r=><div key={r.number} className="border-bottom py-1"><span className={r.passed?'text-success':'text-danger'}>Тест {r.number} · {r.hidden?'скрытый':'открытый'} · {r.status}</span></div>)}</div>:null
-}
 function Review({item,close,reload}) {
   const [score,setScore]=useState(item.score ?? ''), [feedback,setFeedback]=useState(item.feedback || ''), [busy,setBusy]=useState(false), [error,setError]=useState('')
   async function save(e){e.preventDefault();setBusy(true);setError('');try{await api.put(`api/materials/${item.material_id}/submissions/${item.id}`,{score:Number(score),feedback});reload();close()}catch(e){setError(e.response?.data?.message || 'Не удалось сохранить оценку.')}finally{setBusy(false)}}
-  return <Modal show onHide={close} size="lg"><Modal.Header closeButton><Modal.Title>{item.material}</Modal.Title></Modal.Header><Modal.Body><p>{item.student} · {item.course} · {item.language}</p><pre className="bg-light p-3" style={{maxHeight:320,overflow:'auto',whiteSpace:'pre-wrap'}}>{item.code}</pre><p>{item.feedback}</p><CaseSummary value={item.test_results}/><Link to={`/materials/${item.material_id}`}>Открыть задание и настройки тестов</Link>{error&&<Alert variant="danger">{error}</Alert>}<Form onSubmit={save} className="mt-3"><Form.Label>Баллы (0–100)</Form.Label><Form.Control type="number" min={0} max={100} required value={score} onChange={e=>setScore(e.target.value)}/><Form.Label className="mt-2">Комментарий</Form.Label><Form.Control as="textarea" rows={3} maxLength={5000} value={feedback} onChange={e=>setFeedback(e.target.value)}/><Button className="mt-3" type="submit" disabled={busy||item.status==='processing'}>Сохранить оценку</Button></Form></Modal.Body></Modal>
+  return <Modal show onHide={close} size="lg"><Modal.Header closeButton><Modal.Title>{item.material}</Modal.Title></Modal.Header><Modal.Body><p>{item.student} · {item.course} · {item.language}</p><pre className="bg-light p-3" style={{maxHeight:320,overflow:'auto',whiteSpace:'pre-wrap'}}>{item.code}</pre><p>{item.feedback}</p><TestResults value={item.test_results} teacher/><Link to={`/materials/${item.material_id}`}>Открыть задание и настройки тестов</Link>{error&&<Alert variant="danger">{error}</Alert>}<Form onSubmit={save} className="mt-3"><Form.Label>Баллы (0–100)</Form.Label><Form.Control type="number" min={0} max={100} required value={score} onChange={e=>setScore(e.target.value)}/><Form.Label className="mt-2">Комментарий</Form.Label><Form.Control as="textarea" rows={3} maxLength={5000} value={feedback} onChange={e=>setFeedback(e.target.value)}/><Button className="mt-3" type="submit" disabled={busy||item.status==='processing'}>Сохранить оценку</Button></Form></Modal.Body></Modal>
 }
 export default function ReviewQueue(){
   const [data,setData]=useState(null), [error,setError]=useState(''), [course,setCourse]=useState(''), [group,setGroup]=useState(''), [status,setStatus]=useState(''), [student,setStudent]=useState(''), [page,setPage]=useState(1), [revision,setRevision]=useState(0), [selected,setSelected]=useState(null), [judge,setJudge]=useState(null)

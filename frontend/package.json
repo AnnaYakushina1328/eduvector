@@ -10,10 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@monaco-editor/react": "4.7.0",
     "@xyflow/react": "^13.1.0",
     "axios": "^1.22.0",
     "bootstrap": "^5.3.9",
     "lucide-react": "^1.91.0",
+    "monaco-editor": "0.52.2",
     "react": "^19.3.1",
     "react-bootstrap": "^2.10.10",
     "react-dom": "^19.3.1",

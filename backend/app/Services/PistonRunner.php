@@ -24,7 +24,10 @@ class PistonRunner {
         $r=$response['run']??null;
         if(!is_array($r)||!array_key_exists('code',$r)||!is_string($r['stdout']??null)||!is_string($r['stderr']??null)) throw new RuntimeException('Invalid runner response');
         $ok=$r['code']===0 && empty($r['signal']) && empty($r['status']);
-        return ['ok'=>$ok,'stdout'=>mb_substr($r['stdout'],0,8000),'stderr'=>mb_substr($r['stderr'],0,8000),'truncated'=>mb_strlen($r['stdout'])>8000,'time_ms'=>$r['wall_time']??null];
+        return ['ok'=>$ok,'stdout'=>mb_substr($r['stdout'],0,8000),'stderr'=>mb_substr($r['stderr'],0,8000),'truncated'=>mb_strlen($r['stdout'])>8000,'time_ms'=>$r['wall_time']??null,'memory'=>$r['memory']??null,'runner_status'=>$r['status']??null,'signal'=>$r['signal']??null];
+    }
+    public static function publicResults(array $rows): array {
+        return array_map(fn($row)=>!empty($row['hidden']) ? array_intersect_key($row,array_flip(['number','hidden','passed','status'])) : $row,$rows);
     }
     public function evaluate(string $language,string $code,array $cases): array {
         $passed=0; $results=[];
@@ -33,7 +36,8 @@ class PistonRunner {
             $ok=$r['ok'] && !$r['truncated'] && rtrim(str_replace("\r\n","\n",$r['stdout']))===rtrim(str_replace("\r\n","\n",$c['expected']??''));
             $passed+=(int)$ok;
             $row=['number'=>$i+1,'hidden'=>(bool)$c['hidden'],'passed'=>$ok,'status'=>$ok?'Пройден':($r['ok']?'Неверный ответ':'Ошибка выполнения')];
-            if(!$c['hidden']) $row+=['stdout'=>$r['stdout'],'stderr'=>$r['stderr'],'expected'=>$c['expected']??''];
+            if(!$r['ok'] && in_array($r['runner_status'],['TO','TLE'],true)) $row['status']='Превышено время';
+            $row+=['input'=>$c['input']??'','stdout'=>$r['stdout'],'stderr'=>$r['stderr'],'expected'=>$c['expected']??'','time_ms'=>$r['time_ms'],'memory'=>$r['memory']];
             $results[]=$row;
         }
         return ['score'=>(int)round(100*$passed/count($cases)),'feedback'=>"Пройдено тестов: $passed / ".count($cases),'results'=>$results];
