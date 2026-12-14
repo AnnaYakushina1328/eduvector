@@ -24,6 +24,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class])->
     Route::post('/materials/{material}/complete', [LearningController::class, 'complete']);
     Route::get('/quizzes/{quiz}', [LearningController::class, 'quiz']);
     Route::post('/quizzes/{quiz}/submit', [LearningController::class, 'submit']);
+    Route::get('/learning-route', [\App\Http\Controllers\Api\LearningInsightsController::class,'route'])->middleware('role:student');
     Route::get('/adaptive', AdaptiveController::class)->middleware('role:student');
     Route::get('/practice-results', [LearningController::class, 'practiceHistory']);
     Route::get('/attempts', [LearningController::class, 'history']);
@@ -33,6 +34,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class])->
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'role:teacher'])->prefix('teaching')->group(function () {
     Route::get('/', [TeachingController::class,'index']);
+    Route::get('/analytics', [\App\Http\Controllers\Api\LearningInsightsController::class,'analytics']);
     Route::get('/graph', [TeachingController::class,'graph']);
     Route::get('/reviews', [\App\Http\Controllers\Api\ReviewQueueController::class,'index']);
     Route::get('/judge-status', [\App\Http\Controllers\Api\ReviewQueueController::class,'judge']);

@@ -7,16 +7,17 @@ use Illuminate\Support\Facades\DB;
 
 class RecommendationEngine
 {
-    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85, bool $usePractice = true, bool $automaticGraph = false): array
+    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85, bool $usePractice = true, bool $automaticGraph = false, ?array $scope = null, ?array $graph = null): array
     {
         if ($testWeight < 0 || $testWeight > 1 || $decay < 0 || $decay > 1) {
             throw new \InvalidArgumentException("Weights must be between zero and one.");
         }
         $courseIds = $user->courses()->pluck('courses.id');
+        if ($scope !== null) $courseIds = $courseIds->intersect($scope)->values();
         $topics = Topic::query()->whereHas('module', fn ($q) => $q->whereIn('course_id', $courseIds))
             ->with(['module.course', 'materials', 'quizzes:id,topic_id,title', 'prerequisites:id'])
             ->orderBy('module_id')->orderBy('position')->orderBy('id')->get()->keyBy('id');
-        $inferred = $automaticGraph ? app(ContentGraph::class)->forCourses($courseIds)['edges'] : [];
+        $inferred = $automaticGraph ? ($graph ?? app(ContentGraph::class)->forCourses($courseIds))['edges'] : [];
         $inferredParents = collect($inferred)->groupBy('target');
         $attempts = QuizAttempt::query()->where('user_id', $user->id)->whereNotNull('submitted_at')
             ->whereHas('quiz', fn ($q) => $q->whereIn('topic_id', $topics->keys()))
@@ -90,11 +91,11 @@ class RecommendationEngine
                 $fit = 1 / (1 + abs($material->difficulty - $target));
                 $priority = round($need['weight'] * (.65 + .2 * $fit + .15 * ($done ? 0 : 1)), 5);
                 $recommendations[] = ['id' => $material->id, 'kind' => 'material', 'title' => $material->title, 'type' => $material->type,
-                    'topic' => $topic->title, 'course_id' => $node['course_id'], 'priority' => $priority,
+                    'topic' => $topic->title, 'topic_id' => $id, 'course_id' => $node['course_id'], 'priority' => $priority,
                     'reason' => $need['reason'].' '.($done ? 'Повторите изученный материал.' : 'Материал ещё не отмечен изученным.')];
             }
             foreach ($topic->quizzes as $quiz) $recommendations[] = ['id' => $quiz->id, 'kind' => 'quiz', 'title' => $quiz->title,
-                'type' => 'quiz', 'topic' => $topic->title, 'course_id' => $node['course_id'], 'priority' => round($need['weight'] * .6, 5), 'reason' => $need['reason'].' Проверьте знания после повторения.'];
+                'type' => 'quiz', 'topic' => $topic->title, 'topic_id' => $id, 'course_id' => $node['course_id'], 'priority' => round($need['weight'] * .6, 5), 'reason' => $need['reason'].' Проверьте знания после повторения.'];
         }
         usort($recommendations, fn ($a, $b) => ($b['priority'] <=> $a['priority']) ?: ($a['kind'] <=> $b['kind']) ?: ($a['id'] <=> $b['id']));
         return ['topics' => array_values($nodes), 'edges' => $edges, 'recommendations' => $recommendations];

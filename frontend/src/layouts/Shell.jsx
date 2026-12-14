@@ -19,8 +19,8 @@ export default function Shell() {
           <NavLink to="/" end><LayoutDashboard size={18}/> Обзор</NavLink>
           <NavLink to="/courses"><BookOpen size={18}/> Дисциплины</NavLink>
           <NavLink to="/grades"><ClipboardList size={18}/> {user.role === 'student' ? 'Успеваемость' : 'Журнал'}</NavLink>
-          {user.role === 'student' && <><NavLink to="/recommendations"><BrainCircuit size={18}/> Рекомендации</NavLink><NavLink to="/knowledge"><GitBranch size={18}/> Граф знаний</NavLink></>}
-          {user.role === 'teacher' && <><NavLink to="/teaching" end><Settings size={18}/> Управление обучением</NavLink><NavLink to="/teaching/graph"><GitBranch size={18}/> Интеллектуальный граф</NavLink><NavLink to="/reviews"><ClipboardList size={18}/> Проверка работ</NavLink></>}
+          {user.role === 'student' && <><NavLink to="/recommendations"><BrainCircuit size={18}/> Рекомендации</NavLink><NavLink to="/route"><GitBranch size={18}/> Мой маршрут</NavLink><NavLink to="/knowledge"><GitBranch size={18}/> Граф знаний</NavLink></>}
+          {user.role === 'teacher' && <><NavLink to="/teaching" end><Settings size={18}/> Управление обучением</NavLink><NavLink to="/teaching/graph"><GitBranch size={18}/> Интеллектуальный граф</NavLink><NavLink to="/teaching/analytics"><LayoutDashboard size={18}/> Аналитика</NavLink><NavLink to="/reviews"><ClipboardList size={18}/> Проверка работ</NavLink></>}
           {user.role === 'admin' && <NavLink to="/users"><Users size={18}/> Пользователи</NavLink>}
         </nav>
         <div className="sidebar-footer"><small >Учебная платформа</small></div>
