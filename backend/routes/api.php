@@ -5,7 +5,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class])->group(function () {
     Route::get('/materials/{material}/workspace', [WorkspaceController::class,'show']);
     Route::post('/materials/{material}/attachments', [WorkspaceController::class,'upload']);
     Route::get('/materials/{material}/attachments/{id}', [WorkspaceController::class,'download']);
@@ -31,7 +31,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/admin/users', fn () => User::with('group')->orderBy('name')->get())->middleware('role:admin');
 });
 
-Route::middleware(['auth:sanctum','role:teacher'])->prefix('teaching')->group(function () {
+Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'role:teacher'])->prefix('teaching')->group(function () {
     Route::get('/', [TeachingController::class,'index']);
     Route::get('/reviews', [\App\Http\Controllers\Api\ReviewQueueController::class,'index']);
     Route::get('/judge-status', [\App\Http\Controllers\Api\ReviewQueueController::class,'judge']);
@@ -43,4 +43,14 @@ Route::middleware(['auth:sanctum','role:teacher'])->prefix('teaching')->group(fu
     Route::delete('/quizzes/{quiz}/questions/{question}', [TeachingController::class,'removeQuestion']);
     Route::put('/courses/{course}/enrollment', [TeachingController::class,'enroll']);
     Route::put('/topics/{topic}/prerequisite', [TeachingController::class,'prerequisite']);
+});
+
+Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class, 'role:admin'])->prefix('admin')->group(function () {
+    Route::get('/options', [\App\Http\Controllers\Api\AdminController::class,'options']);
+    Route::post('/users', [\App\Http\Controllers\Api\AdminController::class,'save']);
+    Route::put('/users/{user}', [\App\Http\Controllers\Api\AdminController::class,'save']);
+    Route::put('/users/{user}/status', [\App\Http\Controllers\Api\AdminController::class,'status']);
+    Route::post('/groups', [\App\Http\Controllers\Api\AdminController::class,'group']);
+    Route::put('/courses/{course}/teacher', [\App\Http\Controllers\Api\AdminController::class,'assign']);
+    Route::post('/courses/{course}/enroll-group', [\App\Http\Controllers\Api\AdminController::class,'enroll']);
 });

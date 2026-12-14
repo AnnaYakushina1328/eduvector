@@ -11,7 +11,7 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $credentials = $request->validate(['email' => 'required|email', 'password' => 'required|string|max:255']);
-        if (!Auth::guard('web')->attempt($credentials)) {
+        if (!Auth::guard('web')->attempt($credentials + ['blocked_at' => null])) {
             throw ValidationException::withMessages(['email' => ['Неверная почта или пароль.']]);
         }
         $request->session()->regenerate();

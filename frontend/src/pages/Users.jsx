@@ -1,39 +1,22 @@
 import { useEffect, useState } from 'react'
-import { Alert, Table } from 'react-bootstrap'
-import { ShieldCheck } from 'lucide-react'
+import { Alert, Button, Card, Form, Modal, Table } from 'react-bootstrap'
 import { api } from '../api/client'
-
 const roles = { student: 'Студент', teacher: 'Преподаватель', admin: 'Администратор' }
-
-export default function Users() {
-  const [users, setUsers] = useState(null)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    api.get('api/admin/users').then((response) => { if (active) setUsers(response.data) }).catch(() => { if (active) setError(true) })
-    return () => { active = false }
-  }, [])
-
-  if (error) return <Alert variant="danger">Не удалось загрузить пользователей.</Alert>
-  if (!users) return <div className="inline-spinner"><div className="spinner-border" role="status"/></div>
-
-  return (
-    <section className="section-stack">
-      <div className="page-intro">
-        <div className="page-intro-text">
-          
-          <h1 className="page-title">Пользователи платформы</h1>
-          <p className="page-subtitle">Просмотр списка учётных записей, ролей и учебных групп.</p>
-        </div>
-      </div>
-      <article className="section-card">
-        <h2 className="section-title"><ShieldCheck size={18}/> Реестр пользователей</h2>
-        <Table responsive hover>
-          <thead><tr><th>Имя</th><th>Почта</th><th>Роль</th><th>Группа</th></tr></thead>
-          <tbody>{users.map((user) => <tr key={user.id}><td>{user.name}</td><td>{user.email}</td><td>{roles[user.role]}</td><td>{user.group?.name || '—'}</td></tr>)}</tbody>
-        </Table>
-      </article>
-    </section>
-  )
+const empty = {name:'',email:'',role:'student',group_id:'',password:''}
+async function fetchData(){const [u,o]=await Promise.all([api.get('api/admin/users'),api.get('api/admin/options')]);return {users:u.data,...o.data}}
+export default function Users(){
+  const [data,setData]=useState(null), [error,setError]=useState(''), [notice,setNotice]=useState(''), [busy,setBusy]=useState(false)
+  const [search,setSearch]=useState(''),[role,setRole]=useState(''),[editor,setEditor]=useState(null),[group,setGroup]=useState(''),[course,setCourse]=useState(''),[teacher,setTeacher]=useState(''),[enrollGroup,setEnrollGroup]=useState('')
+  useEffect(()=>{let active=true;fetchData().then(d=>{if(active)setData(d)}).catch(()=>{if(active)setError('Не удалось загрузить данные.')});return()=>{active=false}},[])
+  async function mutate(fn,message){setBusy(true);setError('');setNotice('');try{const result=await fn();setData(await fetchData());setNotice(typeof message==='function'?message(result):message);return true}catch(e){setError(Object.values(e.response?.data?.errors||{}).flat().join(' ')||e.response?.data?.message||'Ошибка сохранения.');return false}finally{setBusy(false)}}
+  const update=(key,value)=>setEditor(old=>({...old,[key]:value}))
+  async function save(e){e.preventDefault();const body={...editor,group_id:editor.group_id||null};delete body.id;if(!body.password)delete body.password;const ok=await mutate(()=>editor.id?api.put(`api/admin/users/${editor.id}`,body):api.post('api/admin/users',body),'Учётная запись сохранена.');if(ok)setEditor(null)}
+  const users=(data?.users||[]).filter(u=>(!role||u.role===role)&&`${u.name} ${u.email} ${u.group?.name||''}`.toLowerCase().includes(search.toLowerCase()))
+  return <section className="section-stack"><div className="d-flex justify-content-between align-items-center"><h1 className="page-title">Пользователи и группы</h1><Button onClick={()=>setEditor({...empty})} disabled={busy||!data}>Добавить пользователя</Button></div>
+    {error&&<Alert variant="danger">{error}</Alert>}{notice&&<Alert variant="success">{notice}</Alert>}
+    {data&&<><Card><Card.Body><div className="d-flex gap-2 mb-3"><Form.Control placeholder="Имя, почта или группа" value={search} onChange={e=>setSearch(e.target.value)}/><Form.Select value={role} onChange={e=>setRole(e.target.value)}><option value="">Все роли</option>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</Form.Select></div><Table responsive hover><thead><tr><th>Имя / почта</th><th>Роль</th><th>Группа</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{users.map(u=><tr key={u.id}><td>{u.name}<div className="small text-secondary">{u.email}</div></td><td>{roles[u.role]}</td><td>{u.group?.name||'—'}</td><td>{u.blocked_at?'Заблокирован':'Активен'}</td><td><Button size="sm" variant="outline-secondary" disabled={busy} onClick={()=>setEditor({id:u.id,name:u.name,email:u.email,role:u.role,group_id:u.group_id||'',password:''})}>Изменить</Button>{u.role!=='admin'&&<Button className="ms-2" size="sm" variant="outline-secondary" disabled={busy} onClick={()=>{if(window.confirm(u.blocked_at?'Разблокировать пользователя?':'Заблокировать пользователя?'))mutate(()=>api.put(`api/admin/users/${u.id}/status`,{blocked:!u.blocked_at}),'Статус изменён.')}}>{u.blocked_at?'Разблокировать':'Блокировать'}</Button>}</td></tr>)}</tbody></Table></Card.Body></Card>
+    <Card><Card.Body><h2 className="h5">Учебные группы</h2><p>{data.groups.map(g=>g.name).join(' · ')||'Нет групп'}</p><Form onSubmit={async e=>{e.preventDefault();if(await mutate(()=>api.post('api/admin/groups',{name:group}),'Группа создана.'))setGroup('')}} className="d-flex gap-2"><Form.Control required placeholder="Название группы" value={group} onChange={e=>setGroup(e.target.value)}/><Button type="submit" disabled={busy}>Создать</Button></Form></Card.Body></Card>
+    <Card><Card.Body><h2 className="h5">Дисциплины и зачисление</h2><Form.Select className="mb-3" value={course} onChange={e=>setCourse(e.target.value)}><option value="">Выберите дисциплину</option>{data.courses.map(c=><option key={c.id} value={c.id}>{c.title} — {c.teacher?.name}</option>)}</Form.Select><div className="d-flex gap-2 mb-3"><Form.Select value={teacher} onChange={e=>setTeacher(e.target.value)}><option value="">Новый преподаватель</option>{data.users.filter(u=>u.role==='teacher'&&!u.blocked_at).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</Form.Select><Button disabled={busy||!course||!teacher} onClick={()=>{if(window.confirm('Передать дисциплину выбранному преподавателю?'))mutate(()=>api.put(`api/admin/courses/${course}/teacher`,{teacher_id:teacher}),'Преподаватель назначен.')}}>Назначить</Button></div><div className="d-flex gap-2"><Form.Select value={enrollGroup} onChange={e=>setEnrollGroup(e.target.value)}><option value="">Выберите группу</option>{data.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</Form.Select><Button disabled={busy||!course||!enrollGroup} onClick={()=>mutate(()=>api.post(`api/admin/courses/${course}/enroll-group`,{group_id:enrollGroup}),r=>`Зачислено: ${r.data.added}`)}>Зачислить группу</Button></div></Card.Body></Card></>}
+    <Modal show={!!editor} onHide={()=>{if(!busy)setEditor(null)}}><Modal.Header closeButton><Modal.Title>{editor?.id?'Изменить пользователя':'Новый пользователь'}</Modal.Title></Modal.Header>{editor&&<Form onSubmit={save}><Modal.Body>{error&&<Alert variant="danger">{error}</Alert>}<Form.Label>Имя</Form.Label><Form.Control required value={editor.name} onChange={e=>update('name',e.target.value)}/><Form.Label className="mt-2">Почта</Form.Label><Form.Control required type="email" value={editor.email} onChange={e=>update('email',e.target.value)}/><Form.Label className="mt-2">Роль</Form.Label><Form.Select disabled={!!editor.id} value={editor.role} onChange={e=>update('role',e.target.value)}>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</Form.Select>{editor.role==='student'&&<><Form.Label className="mt-2">Группа</Form.Label><Form.Select value={editor.group_id} onChange={e=>update('group_id',e.target.value)}><option value="">Без группы</option>{data.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</Form.Select></>}<Form.Label className="mt-2">{editor.id?'Новый пароль (необязательно)':'Пароль'}</Form.Label><Form.Control type="password" autoComplete="new-password" required={!editor.id} minLength={12} maxLength={72} value={editor.password} onChange={e=>update('password',e.target.value)}/></Modal.Body><Modal.Footer><Button type="submit" disabled={busy}>Сохранить</Button></Modal.Footer></Form>}</Modal>
+  </section>
 }
