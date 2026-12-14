@@ -58,6 +58,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'ro
 });
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class, 'role:admin'])->prefix('admin')->group(function () {
+    Route::get('/system-status', \App\Http\Controllers\Api\SystemStatusController::class)->middleware('throttle:6,1,system-status:');
     Route::post('/import-students', [\App\Http\Controllers\Api\LearningWorkflowController::class,'importStudents']);
     Route::post('/enroll-batch', [\App\Http\Controllers\Api\AdminController::class,'enrollBatch']);
     Route::get('/options', [\App\Http\Controllers\Api\AdminController::class,'options']);

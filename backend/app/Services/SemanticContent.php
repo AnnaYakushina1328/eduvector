@@ -3,12 +3,13 @@ namespace App\Services;
 use Illuminate\Support\Facades\Http;
 class SemanticContent
 {
+    private bool $failed = false;
     public function enabled(): bool { return !app()->environment('testing') && (bool)config('embeddings.url'); }
     public function request(string $route, array $data): ?array
     {
-        if (!$this->enabled()) return null;
+        if (!$this->enabled() || $this->failed) return null;
         try { return Http::connectTimeout(2)->timeout(config('embeddings.timeout',20))->post(rtrim(config('embeddings.url'),'/').'/'.$route,$data)->throw()->json(); }
-        catch (\Throwable $e) { return null; }
+        catch (\Throwable $e) { $this->failed = true; return null; }
     }
     public function vectors(array $documents): ?array
     {

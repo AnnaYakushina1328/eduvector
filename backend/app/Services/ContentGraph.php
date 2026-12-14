@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Models\Topic;
-use Illuminate\Support\Facades\{DB, Storage};
+use Illuminate\Support\Facades\{Cache, DB, Storage};
 
 /** Deterministic, prerequisite hypotheses, not causal proof. */
 class ContentGraph
@@ -12,10 +12,21 @@ class ContentGraph
     {
         $ids = is_array($courseIds) ? $courseIds : iterator_to_array($courseIds);
         $topics = Topic::whereHas('module', fn ($q) => $q->whereIn('course_id', $ids))
-            ->with(['module', 'materials', 'quizzes.questions'])->get();
+            ->with(['module', 'materials' => fn ($q) => $q->orderBy('id'), 'quizzes' => fn ($q) => $q->orderBy('id'), 'quizzes.questions' => fn ($q) => $q->orderBy('id')])->orderBy('id')->get();
         $documents = [];
-        $attachments = DB::table('material_attachments')->whereIn('material_id',$topics->flatMap(fn($t)=>$t->materials->pluck('id')))->get()->groupBy('material_id');
+        $attachments = DB::table('material_attachments')->whereIn('material_id',$topics->flatMap(fn($t)=>$t->materials->pluck('id')))->orderBy('id')->get()->groupBy('material_id');
+        // Only content shared by the exact authorized course set is cached.
+        // Scores and personal recommendations are always calculated from current data.
+        $ids = array_values(array_unique(array_map('intval', $ids))); sort($ids);
+        $fingerprint = $topics->sortBy('id')->map(fn ($t) => [
+            $t->id, $t->title, $t->position, $t->module->course_id, $t->module->title, $t->module->position,
+            $t->materials->sortBy('id')->map(fn ($m) => [$m->id, $m->title, $m->content])->values()->all(),
+            $t->quizzes->sortBy('id')->map(fn ($q) => [$q->id, $q->title, $q->questions->sortBy('id')->map(fn ($question) => [$question->id, $question->text])->values()->all()])->values()->all(),
+        ])->values()->all();
+        $files = $attachments->flatten(1)->sortBy('id')->values()->all();
         $semantic = app(SemanticContent::class);
+        $key = 'content-graph:v2:'.hash('sha256', serialize([$ids, $fingerprint, $files, $semantic->enabled(), config('embeddings.url')]));
+        if (($cached = Cache::get($key)) !== null) return $cached;
         $extracted = [];
         foreach (array_chunk($attachments->flatten(1)->pluck('path')->all(),40) as $paths) {
             $res=$semantic->request('extract',['paths'=>$paths]);
@@ -42,7 +53,10 @@ class ContentGraph
         $vectors=$semantic->vectors($documents);
         $edges = $this->infer($documents,$vectors,true);
         foreach ($documents as &$document) unset($document['text']);
-        return ['topics'=>$documents, 'edges'=>$edges, 'method'=>$vectors!==null && count($vectors)>0?'hybrid-e5-v1':'tfidf-v1'];
+        $result = ['topics'=>$documents, 'edges'=>$edges, 'method'=>$vectors!==null && count($vectors)>0?'hybrid-e5-v1':'tfidf-v1'];
+        // Retry a temporarily unavailable model soon, instead of persisting the degraded graph.
+        Cache::put($key, $result, $semantic->enabled() && $vectors === null ? 15 : 120);
+        return $result;
     }
 
     private function terms(string $text): array
