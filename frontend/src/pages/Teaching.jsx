@@ -2,17 +2,19 @@ import { useEffect, useState } from 'react'
 import { Accordion, Alert, Button, Card, Form, Modal, Spinner, Stack } from 'react-bootstrap'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import LectureEditor from '../components/LectureEditor'
+import QuestionBank from '../components/QuestionBank'
 
 const specs = {
   courses: ['Дисциплина', { title: '', description: '' }],
   modules: ['Модуль', { title: '', position: 0 }],
   topics: ['Тема', { title: '', position: 0 }],
   materials: ['Материал', { title: '', type: 'theory', difficulty: 1, content: '' }],
-  quizzes: ['Тест', { title: '' }],
+  quizzes: ['Тест', { title: '', question_limit: 0 }],
   questions: ['Вопрос', { text: '', position: 0, options: ['', '', ''], correct: 0 }],
 }
-const labels = { title: 'Название', description: 'Описание', position: 'Порядок', type: 'Вид материала', difficulty: 'Сложность (1–5)', content: 'Содержание', text: 'Текст вопроса' }
-const numeric = ['position', 'difficulty']
+const labels = { title: 'Название', description: 'Описание', position: 'Порядок', type: 'Вид материала', difficulty: 'Сложность (1–5)', content: 'Содержание', text: 'Текст вопроса', question_limit: 'Вопросов в попытке (0 — все)' }
+const numeric = ['position', 'difficulty', 'question_limit']
 
 function ContentEditor({ editor, busy, error, onClose, onSave }) {
   const [values, setValues] = useState(() => {
@@ -25,7 +27,7 @@ function ContentEditor({ editor, busy, error, onClose, onSave }) {
     return next
   })
   function save(e) { e.preventDefault(); if (!busy) onSave(values) }
-  return <Modal show onHide={() => !busy && onClose()} size="lg"><Form onSubmit={save}><Modal.Header closeButton><Modal.Title>{editor && specs[editor.kind][0]}</Modal.Title></Modal.Header><Modal.Body>{error && <Alert variant="danger">{error}</Alert>}{editor && Object.keys(specs[editor.kind][1]).filter(k => !['options','correct'].includes(k)).map(k => <Form.Group key={k} className="mb-3"><Form.Label>{labels[k]}</Form.Label>{k === 'type' ? <Form.Select value={values[k]} onChange={e => setValues(v => ({...v,[k]:e.target.value}))}><option value="theory">Теория</option><option value="practice">Практика</option></Form.Select> : <Form.Control as={['description','content','text'].includes(k) ? 'textarea' : 'input'} rows={k === 'content' ? 8 : 3} type={numeric.includes(k) ? 'number' : 'text'} required={k !== 'description'} value={values[k]} onChange={e => setValues(v => ({...v,[k]:numeric.includes(k) ? Number(e.target.value) : e.target.value}))}/>}</Form.Group>)}
+  return <Modal show onHide={() => !busy && onClose()} size="lg"><Form onSubmit={save}><Modal.Header closeButton><Modal.Title>{editor && specs[editor.kind][0]}</Modal.Title></Modal.Header><Modal.Body>{error && <Alert variant="danger">{error}</Alert>}{editor && Object.keys(specs[editor.kind][1]).filter(k => !['options','correct'].includes(k)).map(k => <Form.Group key={k} className="mb-3"><Form.Label>{labels[k]}</Form.Label>{k === 'type' ? <Form.Select value={values[k]} onChange={e => setValues(v => ({...v,[k]:e.target.value}))}><option value="theory">Теория</option><option value="practice">Практика</option></Form.Select> : k === 'content' && values.type === 'theory' ? <LectureEditor value={values[k]} onChange={value=>setValues(v=>({...v,[k]:value}))}/> : <Form.Control as={['description','content','text'].includes(k) ? 'textarea' : 'input'} rows={k === 'content' ? 8 : 3} type={numeric.includes(k) ? 'number' : 'text'} required={k !== 'description'} value={values[k]} onChange={e => setValues(v => ({...v,[k]:numeric.includes(k) ? Number(e.target.value) : e.target.value}))}/>}</Form.Group>)}
     {editor?.kind === 'questions' && <><Form.Label>Варианты ответа (выберите правильный)</Form.Label>{values.options.map((o,i) => <Stack key={i} direction="horizontal" gap={2} className="mb-2"><Form.Check type="radio" name="correct" checked={values.correct === i} onChange={() => setValues(v => ({...v,correct:i}))}/><Form.Control required value={o} onChange={e => setValues(v => ({...v,options:v.options.map((x,j)=>j===i?e.target.value:x)}))}/><Button variant="outline-danger" disabled={values.options.length<=2} onClick={() => setValues(v => ({...v,options:v.options.filter((_,j)=>j!==i),correct:v.correct===i?0:v.correct>i?v.correct-1:v.correct}))}>×</Button></Stack>)}<Button variant="outline-secondary" disabled={values.options.length>=8} onClick={() => setValues(v => ({...v,options:[...v.options,'']}))}>Добавить вариант</Button></>}
     </Modal.Body><Modal.Footer><Button variant="secondary" disabled={busy} onClick={() => onClose()}>Отмена</Button><Button type="submit" disabled={busy}>Сохранить</Button></Modal.Footer></Form></Modal>
 }
@@ -82,7 +84,7 @@ export default function Teaching() {
       {add('modules', c.id)}{[...c.modules].sort((a,b) => a.position-b.position).map(m => <Card key={m.id} className="mt-3"><Card.Body><h2 className="h5">{m.title}</h2>{actions('modules', m)}<div className="my-2">{add('topics', m.id)}</div>
       <Accordion alwaysOpen>{[...m.topics].sort((a,b) => a.position-b.position).map(t => <Accordion.Item key={t.id} eventKey={String(t.id)}><Accordion.Header>{t.title}</Accordion.Header><Accordion.Collapse eventKey={String(t.id)} mountOnEnter unmountOnExit><div className="accordion-body">{actions('topics', t)}
         <h3 className="h6">Материалы</h3>{add('materials', t.id)}{t.materials.map(a => <Card key={a.id} className="my-2"><Card.Body><strong>{a.title}</strong><p className="small text-secondary">{a.type === 'theory' ? 'Теория' : 'Практика'} · {a.difficulty}</p><p style={{whiteSpace:'pre-wrap'}}>{a.content}</p>{actions('materials', a)}<Link className="btn btn-outline-primary btn-sm mt-2" to={`/materials/${a.id}`}>Файлы и задания</Link></Card.Body></Card>)}
-        <h3 className="h6 mt-3">Тесты</h3>{add('quizzes', t.id)}{t.quizzes.map(q => <Card key={q.id} className="my-2"><Card.Body><strong>{q.title}</strong>{actions('quizzes', q, null, q.locked)}{q.locked ? <p className="small text-secondary mt-2">Есть попытки: вопросы защищены от изменений.</p> : <div className="my-2">{add('questions', q.id)}</div>}{q.questions.map(x => <details key={x.id} className="my-2"><summary>{x.text}</summary><ul>{x.options.map(o => <li key={o.id}>{o.text}{o.is_correct ? ' ✓' : ''}</li>)}</ul>{actions('questions', x, q.id, q.locked)}</details>)}</Card.Body></Card>)}
+        <h3 className="h6 mt-3">Тесты</h3>{add('quizzes', t.id)}{t.quizzes.map(q => <Card key={q.id} className="my-2"><Card.Body><strong>{q.title}</strong>{actions('quizzes', q, null, q.locked)}{q.locked ? <p className="small text-secondary mt-2">Есть попытки: вопросы защищены от изменений.</p> : <div className="my-2">{add('questions', q.id)}<QuestionBank quiz={q} courses={data.courses} busy={busy} onCopy={id=>mutate('post',`api/teaching/quizzes/${q.id}/copy-question`,{question_id:id})}/></div>}{q.questions.map(x => <details key={x.id} className="my-2"><summary>{x.text}</summary><ul>{x.options.map(o => <li key={o.id}>{o.text}{o.is_correct ? ' ✓' : ''}</li>)}</ul>{actions('questions', x, q.id, q.locked)}</details>)}</Card.Body></Card>)}
       </div></Accordion.Collapse></Accordion.Item>)}</Accordion></Card.Body></Card>)}
     </div></Accordion.Collapse></Accordion.Item>)}</Accordion>}
     {editor && <ContentEditor editor={editor} busy={busy} error={error} onClose={() => setEditor(null)} onSave={save}/>}

@@ -17,7 +17,7 @@ class TeachingController extends Controller
             'modules' => [Module::class, Course::class, 'course_id', ['title'=>'required|string|max:255','position'=>'required|integer|min:0|max:10000']],
             'topics' => [Topic::class, Module::class, 'module_id', ['title'=>'required|string|max:255','position'=>'required|integer|min:0|max:10000']],
             'materials' => [Material::class, Topic::class, 'topic_id', ['title'=>'required|string|max:255','type'=>'required|in:theory,practice','difficulty'=>'required|integer|min:1|max:5','content'=>'required|string|max:50000']],
-            'quizzes' => [Quiz::class, Topic::class, 'topic_id', ['title'=>'required|string|max:255']],
+            'quizzes' => [Quiz::class, Topic::class, 'topic_id', ['title'=>'required|string|max:255','question_limit'=>'sometimes|integer|min:0|max:100']],
         ];
     }
     private function course($model): Course {
@@ -34,6 +34,22 @@ class TeachingController extends Controller
     }
     private function unlocked(Quiz $quiz): void {
         abort_if($quiz->attempts()->exists(), 409, 'Тест уже проходили. Создайте новый тест, чтобы сохранить историю оценок.');
+    }
+    public function copyQuestion(Request $r, Quiz $quiz) {
+        $this->owned($r,$quiz);
+        $v=$r->validate(['question_id'=>'required|integer']);
+        $source=Question::with('options')->findOrFail($v['question_id']);
+        $this->owned($r,$source);
+        abort_if($source->quiz_id===$quiz->id,422,'Вопрос уже находится в этом тесте.');
+        abort_unless($source->options->count()>=2 && $source->options->where('is_correct',true)->count()===1,422,'Некорректный вопрос.');
+        return DB::transaction(function() use($quiz,$source) {
+            $quiz->newQuery()->whereKey($quiz->id)->lockForUpdate()->firstOrFail();
+            $this->unlocked($quiz);
+            abort_if($quiz->questions()->where('text',$source->text)->exists(),422,'Вопрос с таким текстом уже есть.');
+            $q=$quiz->questions()->create(['text'=>$source->text,'position'=>1+(int)$quiz->questions()->max('position')]);
+            foreach($source->options as $o) $q->options()->create(['text'=>$o->text,'is_correct'=>$o->is_correct]);
+            return response()->json($q,201);
+        });
     }
     public function graph(Request $r) {
         $courses = $this->scope($r)->orderBy('title')->get(['id','title']);

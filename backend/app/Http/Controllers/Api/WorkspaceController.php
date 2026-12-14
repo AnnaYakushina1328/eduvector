@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
-use App\Services\{PistonRunner, SqlPracticeRunner};
+use App\Services\{PistonRunner, SqlPracticeRunner, HtmlPracticeRunner};
 use App\Models\{Material, MaterialProgress};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Storage, Http};
@@ -35,11 +35,38 @@ class WorkspaceController extends Controller {
     public function preview(Request $r, Material $material,int $id) { $this->access($r,$material); $a=$this->attachment($material,$id); $types=['pdf'=>'application/pdf','png'=>'image/png','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','webp'=>'image/webp'];
         if(isset($types[$a->extension])) { abort_if($a->size>20*1024*1024,422); $disk=Storage::disk('local'); abort_unless($disk->exists($a->path),404); $type=$types[$a->extension]; abort_unless((new \finfo(FILEINFO_MIME_TYPE))->file($disk->path($a->path))===$type,422,'Формат файла не соответствует расширению.'); return $disk->response($a->path,null,['Content-Type'=>$type,'X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store','Content-Security-Policy'=>"sandbox; default-src 'none'"],'inline'); }
         abort_if($a->size>2*1024*1024,422,'Файл слишком большой для просмотра.'); abort_unless(in_array($a->extension,['ipynb','js','py','php','sql','html','css','txt','md','json','csv']),422,'Доступно скачивание.'); $text=Storage::disk('local')->get($a->path); abort_unless(is_string($text)&&mb_check_encoding($text,'UTF-8'),422,'Нужен UTF-8.'); return response()->json(['text'=>$text]); }
+    public function runNotebook(Request $r, Material $material,int $id) {
+        $this->access($r,$material);
+        abort_unless(in_array($r->user()->role,['student','teacher'],true),403);
+        $a=$this->attachment($material,$id); abort_unless($a->extension==='ipynb',422,'Нужен файл IPYNB.');
+        $v=$r->validate(['cells'=>'required|array|list|min:1|max:40','cells.*'=>'present|nullable|string|max:20000']);
+        $payload=json_encode($v['cells'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        abort_if(strlen($payload)>60000,422,'Суммарный размер кода слишком большой.');
+        $wrapper=<<<'PYTHON'
+import ast, json, sys
+cells = json.load(sys.stdin)
+namespace = {'__name__': '__main__'}
+for i, source in enumerate(cells, 1):
+    print(f'--- Ячейка {i} ---', flush=True)
+    tree = ast.parse(source or '', filename=f'cell_{i}', mode='exec')
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last = tree.body.pop()
+        exec(compile(tree, f'cell_{i}', 'exec'), namespace)
+        value = eval(compile(ast.Expression(last.value), f'cell_{i}', 'eval'), namespace)
+        if value is not None:
+            print(repr(value))
+    else:
+        exec(compile(tree, f'cell_{i}', 'exec'), namespace)
+PYTHON;
+        try { return response()->json(app(PistonRunner::class)->run('python',$wrapper,$payload))->header('Cache-Control','private, no-store'); }
+        catch(\Throwable $e) { abort(503,'Исполнитель Python недоступен.'); }
+    }
     public function remove(Request $r, Material $material,int $id) { $this->access($r,$material,true); $a=$this->attachment($material,$id); DB::table('material_attachments')->where('id',$id)->delete(); Storage::disk('local')->delete($a->path); return response()->noContent(); }
     public function configure(Request $r, Material $material) {
         $this->access($r,$material,true); abort_unless($material->type==='practice',422);
         $v=$r->validate(['language'=>'required|in:javascript,python,php,sql,html,text','starter'=>'nullable|string|max:50000','sql_setup'=>'nullable|string|max:60000','cases'=>'present|array|max:10','cases.*.input'=>'present|nullable|string|max:4000','cases.*.expected'=>'present|nullable|string|max:4000','cases.*.hidden'=>'required|boolean']);
         if ($v['language']==='sql') foreach ($v['cases'] as $case) abort_unless(SqlPracticeRunner::validExpected($case['expected']??null),422,'Ожидаемый результат SQL — JSON-массив строк, например [[1,\"Анна\"]].');
+        if ($v['language']==='html') foreach($v['cases'] as $case) abort_unless(HtmlPracticeRunner::validSelector($case['input']??''),422,'HTML: укажите тег, #id, .class или тег.class / тег#id.');
         DB::transaction(function() use($material,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); abort_if($task && DB::table('practice_submissions')->where('practice_task_id',$task->id)->exists(),409,'Есть решения. Создайте новый материал.'); DB::table('practice_tasks')->updateOrInsert(['material_id'=>$material->id],['language'=>$v['language'],'starter'=>$v['starter']??'','sql_setup'=>$v['language']==='sql'?($v['sql_setup']??null):null,'cases'=>json_encode($v['cases'],JSON_THROW_ON_ERROR),'updated_at'=>now()]); });
         return response()->noContent();
     }
@@ -47,7 +74,9 @@ class WorkspaceController extends Controller {
         $this->access($r,$material); abort_unless($r->user()->role==='student' && $material->type==='practice',403); $v=$r->validate(['code'=>'required|string|max:50000']);
         [$task,$id]=DB::transaction(function() use($material,$r,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); if(!$task) { DB::table('practice_tasks')->insert(['material_id'=>$material->id,'language'=>'text','starter'=>'','cases'=>'[]','created_at'=>now(),'updated_at'=>now()]); $task=$this->task($material); } $id=DB::table('practice_submissions')->insertGetId(['practice_task_id'=>$task->id,'user_id'=>$r->user()->id,'code'=>$v['code'],'status'=>'processing','created_at'=>now(),'updated_at'=>now()]); return [$task,$id]; });
         $cases=json_decode($task->cases,true); $language=config('judge.languages')[$task->language]??null; $details=[]; $score=null; $status='pending'; $feedback='Ожидает проверки преподавателем.';
-        if($task->language==='sql' && count($cases) && app(PistonRunner::class)->enabled()) {
+        if($task->language==='html' && count($cases)) {
+            try { $evaluation=app(HtmlPracticeRunner::class)->evaluate($v['code'],$cases); $score=$evaluation['score']; $status='graded'; $feedback=$evaluation['feedback']; $details=$evaluation['results']; } catch(\Throwable $e) { $feedback='Автопроверка недоступна. Решение передано преподавателю.'; }
+        } elseif($task->language==='sql' && count($cases) && app(PistonRunner::class)->enabled()) {
             try { $evaluation=app(SqlPracticeRunner::class)->evaluate($v['code'],$task->sql_setup,$cases); $score=$evaluation['score']; $status='graded'; $feedback=$evaluation['feedback']; $details=$evaluation['results']; } catch(\Throwable $e) { $feedback='Автопроверка недоступна. Решение передано преподавателю.'; }
         } elseif(app(PistonRunner::class)->enabled() && $language && count($cases)) {
             try { $evaluation=app(PistonRunner::class)->evaluate($task->language,$v['code'],$cases); $score=$evaluation['score']; $status='graded'; $feedback=$evaluation['feedback']; $details=$evaluation['results']; } catch(\Throwable $e) { $feedback='Автопроверка недоступна. Решение передано преподавателю.'; }
@@ -66,16 +95,16 @@ class WorkspaceController extends Controller {
         $this->access($r,$material,true); abort_unless($material->type==='practice',422);
         $v=$r->validate(['code'=>'required|string|max:50000']); $task=$this->task($material); abort_unless($task,422,'Сначала сохраните настройки.');
         $cases=json_decode($task->cases,true); abort_unless(count($cases),422,'Добавьте тесты.');
-        try { return response()->json(($task->language==='sql'?app(SqlPracticeRunner::class)->evaluate($v['code'],$task->sql_setup,$cases):app(PistonRunner::class)->evaluate($task->language,$v['code'],$cases))); } catch(\Throwable $e) { abort(503,'Исполнитель недоступен.'); }
+        try { return response()->json(($task->language==='html'?app(HtmlPracticeRunner::class)->evaluate($v['code'],$cases):($task->language==='sql'?app(SqlPracticeRunner::class)->evaluate($v['code'],$task->sql_setup,$cases):app(PistonRunner::class)->evaluate($task->language,$v['code'],$cases)))); } catch(\Throwable $e) { abort(503,'Исполнитель недоступен.'); }
     }
     public function recheck(Request $r, Material $material, int $id) {
         $this->access($r,$material,true);
         $task=$this->task($material); abort_unless($task,404);
         $runner=app(PistonRunner::class); $cases=json_decode($task->cases,true);
-        abort_unless($runner->enabled() && (isset(PistonRunner::LANGUAGES[$task->language]) || $task->language==='sql') && count($cases),422,'Для задания нет доступных автотестов.');
+        abort_unless(($task->language==='html' || ($runner->enabled() && (isset(PistonRunner::LANGUAGES[$task->language]) || $task->language==='sql'))) && count($cases),422,'Для задания нет доступных автотестов.');
         $s=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$id)->first();
         abort_unless($s,404); abort_if(in_array($s->status,['processing','returned'],true),409,'Проверка уже выполняется.');
-        try { $result=$task->language==='sql'?app(SqlPracticeRunner::class)->evaluate($s->code,$task->sql_setup,$cases):$runner->evaluate($task->language,$s->code,$cases); } catch(\Throwable $e) { abort(503,'Автопроверка недоступна. Прежняя оценка сохранена.'); }
+        try { $result=$task->language==='html'?app(HtmlPracticeRunner::class)->evaluate($s->code,$cases):($task->language==='sql'?app(SqlPracticeRunner::class)->evaluate($s->code,$task->sql_setup,$cases):$runner->evaluate($task->language,$s->code,$cases)); } catch(\Throwable $e) { abort(503,'Автопроверка недоступна. Прежняя оценка сохранена.'); }
         DB::transaction(function() use($s,$result,$task,$material) {
             $current=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$s->id)->lockForUpdate()->first();
             abort_unless($current,404);

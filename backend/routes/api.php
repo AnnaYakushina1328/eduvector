@@ -13,6 +13,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class])->
     Route::get('/notices', [\App\Http\Controllers\Api\LearningWorkflowController::class,'notices']);
     Route::post('/notices/read', [\App\Http\Controllers\Api\LearningWorkflowController::class,'read']);
     Route::get('/calendar', [\App\Http\Controllers\Api\LearningWorkflowController::class,'calendar']);
+    Route::post('/materials/{material}/attachments/{id}/run-notebook', [WorkspaceController::class,'runNotebook'])->middleware('throttle:10,1,notebook-run:');
     Route::get('/materials/{material}/workspace', [WorkspaceController::class,'show']);
     Route::post('/materials/{material}/attachments', [WorkspaceController::class,'upload']);
     Route::get('/materials/{material}/attachments/{id}', [WorkspaceController::class,'download']);
@@ -48,6 +49,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'ro
     Route::post('/content/{kind}', [TeachingController::class,'save']);
     Route::put('/content/{kind}/{id}', [TeachingController::class,'save']);
     Route::delete('/content/{kind}/{id}', [TeachingController::class,'remove']);
+    Route::post('/quizzes/{quiz}/copy-question', [TeachingController::class,'copyQuestion']);
     Route::post('/quizzes/{quiz}/questions', [TeachingController::class,'question']);
     Route::put('/quizzes/{quiz}/questions/{question}', [TeachingController::class,'question']);
     Route::delete('/quizzes/{quiz}/questions/{question}', [TeachingController::class,'removeQuestion']);
@@ -57,6 +59,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'ro
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class, 'role:admin'])->prefix('admin')->group(function () {
     Route::post('/import-students', [\App\Http\Controllers\Api\LearningWorkflowController::class,'importStudents']);
+    Route::post('/enroll-batch', [\App\Http\Controllers\Api\AdminController::class,'enrollBatch']);
     Route::get('/options', [\App\Http\Controllers\Api\AdminController::class,'options']);
     Route::post('/users', [\App\Http\Controllers\Api\AdminController::class,'save']);
     Route::put('/users/{user}', [\App\Http\Controllers\Api\AdminController::class,'save']);

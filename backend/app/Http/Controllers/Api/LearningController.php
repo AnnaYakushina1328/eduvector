@@ -5,7 +5,7 @@ use App\Http\Controllers\Controller;
 use App\Models\{Material, MaterialProgress, Quiz, QuizAttempt};
 use App\Services\LearningAccess;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\{DB, Crypt};
 use Illuminate\Validation\ValidationException;
 
 class LearningController extends Controller
@@ -22,16 +22,34 @@ class LearningController extends Controller
     public function quiz(Request $request, Quiz $quiz)
     {
         LearningAccess::student($request->user(), $quiz->topic->module->course);
-        return response()->json($quiz->load(['questions' => fn ($q) => $q->orderBy('position')->orderBy('id'), 'questions.options']));
+        $quiz->load(['questions' => fn ($q) => $q->orderBy('position')->orderBy('id'), 'questions.options']);
+        $limit=(int)$quiz->question_limit;
+        if ($limit > 0 && $limit < $quiz->questions->count()) {
+            $questions=$quiz->questions->shuffle()->take($limit)->values();
+            $quiz->setRelation('questions',$questions);
+            $quiz->setAttribute('selection_token',Crypt::encryptString(json_encode(['quiz'=>$quiz->id,'user'=>$request->user()->id,'ids'=>$questions->pluck('id')->all(),'expires'=>now()->addHours(2)->timestamp],JSON_THROW_ON_ERROR)));
+        }
+        return response()->json($quiz)->header('Cache-Control','private, no-store');
     }
 
     public function submit(Request $request, Quiz $quiz)
     {
         LearningAccess::student($request->user(), $quiz->topic->module->course);
-        $input = $request->validate(['answers' => 'required|array', 'answers.*.question_id' => 'required|integer|distinct', 'answers.*.option_id' => 'required|integer']);
+        $input = $request->validate(['answers' => 'required|array', 'answers.*.question_id' => 'required|integer|distinct', 'answers.*.option_id' => 'required|integer', 'selection_token'=>'nullable|string|max:20000']);
         return DB::transaction(function () use ($request, $quiz, $input) {
-        $quiz->newQuery()->whereKey($quiz->id)->lockForUpdate()->firstOrFail();
+        $quiz=$quiz->newQuery()->whereKey($quiz->id)->lockForUpdate()->firstOrFail();
         $questions = $quiz->questions()->with('options')->get();
+        $limit=(int)$quiz->question_limit;
+        if ($limit>0 && $limit<$questions->count()) {
+            try { $selection=json_decode(Crypt::decryptString($input['selection_token']??''),true,512,JSON_THROW_ON_ERROR); }
+            catch (\Throwable $e) { throw ValidationException::withMessages(['answers'=>'Обновите тест: набор вопросов недействителен.']); }
+            $ids=$selection['ids']??[];
+            if (($selection['quiz']??null)!==$quiz->id || ($selection['user']??null)!==$request->user()->id || ($selection['expires']??0)<now()->timestamp || count($ids)!==$limit || count(array_unique($ids))!==$limit) {
+                throw ValidationException::withMessages(['answers'=>'Обновите тест: набор вопросов недействителен.']);
+            }
+            $questions=$questions->whereIn('id',$ids)->values();
+            if($questions->count()!==$limit) throw ValidationException::withMessages(['answers'=>'Состав теста изменился. Обновите страницу.']);
+        }
         $answers = collect($input['answers'])->keyBy('question_id');
         if ($questions->isEmpty() || $answers->count() !== $questions->count()) {
             throw ValidationException::withMessages(['answers' => 'Ответьте на все вопросы теста.']);

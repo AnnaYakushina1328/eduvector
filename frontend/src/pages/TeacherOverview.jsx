@@ -52,7 +52,7 @@ export default function TeacherOverview() {
   const practice = data?.practice || []
   const attempts = data?.attempts || []
   const recent = [
-    ...attempts.map(a => ({ key: `q${a.id}`, student: a.user?.name, course: a.quiz?.topic?.module?.course?.title, title: a.quiz?.title, type: 'Тест', score: a.score, grade: a.grade, date: dateOf(a.submitted_at), status: 'graded' })),
+    ...attempts.map(a => ({ key: `q${a.id}`, student: a.user?.name, course: a.quiz?.topic?.module?.course?.title, title: a.quiz?.title, type: a.is_demo?'Тест (демо)':'Тест', score: a.score, grade: a.grade, date: dateOf(a.submitted_at), status: 'graded' })),
     ...practice.map(a => ({ key: `p${a.id}`, student: a.student, course: a.course, title: a.material, type: 'Практика', score: a.score, grade: a.status === 'graded' && a.score != null ? grade(Number(a.score)) : null, date: dateOf(a.updated_at || a.created_at), status: a.status, material: a.material_id })),
   ].sort((a,b) => b.date.getTime() - a.date.getTime()).slice(0,12)
   const stats = data?.dashboard?.stats || {}

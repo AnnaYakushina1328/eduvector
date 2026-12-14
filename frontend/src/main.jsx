@@ -5,4 +5,5 @@ import 'bootstrap/dist/css/bootstrap.min.css'
 import './styles/app.css'
 import AuthProvider from './contexts/AuthProvider'
 import App from './App'
-createRoot(document.getElementById('root')).render(<StrictMode><BrowserRouter><AuthProvider><App/></AuthProvider></BrowserRouter></StrictMode>)
+import RenderBoundary from './components/RenderBoundary'
+createRoot(document.getElementById('root')).render(<StrictMode><BrowserRouter><AuthProvider><RenderBoundary><App/></RenderBoundary></AuthProvider></BrowserRouter></StrictMode>)

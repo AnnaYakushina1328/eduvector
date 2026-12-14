@@ -2,7 +2,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Course;
+use App\Models\{Course, QuizAttempt};
 use App\Services\{ContentGraph, LearningRoute, RecommendationEngine};
 use Illuminate\Http\Request;
 
@@ -25,10 +25,11 @@ class LearningInsightsController extends Controller
         $page = $students->orderBy('users.id')->paginate(30);
         $content = $graph->forCourses([$course->id]);
         $topics = collect($content['topics'])->map(fn($t)=>['id'=>$t['id'],'title'=>$t['title']])->values();
+        $demoUsers=QuizAttempt::where('is_demo',true)->whereIn('user_id',$page->getCollection()->pluck('id'))->whereHas('quiz.topic.module',fn($q)=>$q->where('course_id',$course->id))->distinct()->pluck('user_id')->all();
         $rows = [];
         foreach ($page as $student) {
             $data = $engine->build($student, automaticGraph:true, scope:[$course->id], graph:$content);
-            $rows[] = ['id'=>$student->id,'name'=>$student->name,'group'=>$student->group?->name,'scores'=>collect($data['topics'])->pluck('mastery','id')->all()];
+            $rows[] = ['id'=>$student->id,'name'=>$student->name,'group'=>$student->group?->name,'has_demo_results'=>in_array($student->id,$demoUsers),'scores'=>collect($data['topics'])->pluck('mastery','id')->all()];
         }
         $summary = $topics->map(function($topic) use ($rows) {
             $values = collect($rows)->map(fn($row)=>$row['scores'][$topic['id']] ?? null)->filter(fn($v)=>$v!==null);

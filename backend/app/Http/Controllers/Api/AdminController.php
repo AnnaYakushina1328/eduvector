@@ -54,6 +54,15 @@ class AdminController extends Controller
         $data=$r->validate(['teacher_id'=>['required',Rule::exists('users','id')->where('role','teacher')->whereNull('blocked_at')]]);
         $course->update($data); return response()->noContent();
     }
+    public function enrollBatch(Request $r) {
+        $v=$r->validate(['group_ids'=>'required|array|min:1|max:100','group_ids.*'=>'required|integer|distinct|exists:groups,id','course_ids'=>'required|array|min:1|max:100','course_ids.*'=>'required|integer|distinct|exists:courses,id']);
+        $ids=User::where('role','student')->whereIn('group_id',$v['group_ids'])->whereNull('blocked_at')->pluck('id')->all();
+        return DB::transaction(function() use($ids,$v) {
+            $added=0;
+            foreach(Course::whereIn('id',$v['course_ids'])->orderBy('id')->lockForUpdate()->get() as $course) $added+=count($course->students()->syncWithoutDetaching($ids)['attached']);
+            return ['added'=>$added,'students'=>count($ids),'courses'=>count($v['course_ids'])];
+        });
+    }
     public function enroll(Request $r, Course $course) {
         $data=$r->validate(['group_id'=>'required|exists:groups,id']);
         $ids=User::where('role','student')->where('group_id',$data['group_id'])->whereNull('blocked_at')->pluck('id');

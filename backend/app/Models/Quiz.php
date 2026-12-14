@@ -9,7 +9,7 @@ class Quiz extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['topic_id', 'title'];
+    protected $fillable = ['topic_id', 'title', 'question_limit'];
 
     public function topic(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
