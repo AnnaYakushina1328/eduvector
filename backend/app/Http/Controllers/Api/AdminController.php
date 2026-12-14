@@ -12,7 +12,7 @@ use Illuminate\Validation\Rule;
 class AdminController extends Controller
 {
     public function options() {
-        return ['groups'=>Group::orderBy('name')->get(), 'courses'=>Course::with('teacher:id,name')->orderBy('title')->get(['id','title','teacher_id'])];
+        return ['groups'=>Group::orderBy('name')->get(), 'courses'=>Course::select('id','title','teacher_id')->with('teacher:id,name')->withCount('students')->orderBy('title')->get()];
     }
     public function save(Request $r, ?User $user = null) {
         $data=$r->validate([
@@ -58,6 +58,6 @@ class AdminController extends Controller
         $data=$r->validate(['group_id'=>'required|exists:groups,id']);
         $ids=User::where('role','student')->where('group_id',$data['group_id'])->whereNull('blocked_at')->pluck('id');
         $result=$course->students()->syncWithoutDetaching($ids->all());
-        return ['added'=>count($result['attached'])];
+        return ['added'=>count($result['attached']), 'total'=>$course->students()->count()];
     }
 }

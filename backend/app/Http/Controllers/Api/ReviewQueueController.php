@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\{DB,Http};
 
 class ReviewQueueController extends Controller {
     public function index(Request $r) {
-        $v=$r->validate(['course'=>'nullable|integer','status'=>'nullable|in:pending,processing,graded','group'=>'nullable|integer','student'=>'nullable|string|max:100']);
+        $v=$r->validate(['course'=>'nullable|integer','status'=>'nullable|in:pending,processing,graded,returned','group'=>'nullable|integer','student'=>'nullable|string|max:100']);
         $q=DB::table('practice_submissions as s')->join('practice_tasks as p','p.id','=','s.practice_task_id')->join('materials as m','m.id','=','p.material_id')->join('topics as t','t.id','=','m.topic_id')->join('modules as mo','mo.id','=','t.module_id')->join('courses as c','c.id','=','mo.course_id')->join('users as u','u.id','=','s.user_id')->leftJoin('groups as g','g.id','=','u.group_id')->where('c.teacher_id',$r->user()->id);
         $counts=(clone $q)->select('s.status',DB::raw('count(*) as total'))->groupBy('s.status')->pluck('total','s.status');
         $courses=(clone $q)->select('c.id','c.title')->distinct()->orderBy('c.title')->get();

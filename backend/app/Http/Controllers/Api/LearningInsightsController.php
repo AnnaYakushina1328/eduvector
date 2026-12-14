@@ -34,6 +34,6 @@ class LearningInsightsController extends Controller
             $values = collect($rows)->map(fn($row)=>$row['scores'][$topic['id']] ?? null)->filter(fn($v)=>$v!==null);
             return $topic + ['known'=>$values->count(),'weak'=>$values->filter(fn($v)=>$v<60)->count(),'average'=>$values->isEmpty()?null:round($values->avg(),1)];
         });
-        return response()->json(['topics'=>$topics,'groups'=>$groups,'rows'=>$rows,'summary'=>$summary,'page'=>$page->currentPage(),'pages'=>$page->lastPage(),'total'=>$page->total()]);
+        return response()->json(['topics'=>$topics,'groups'=>$groups,'rows'=>$rows,'summary'=>$summary,'page'=>$page->currentPage(),'pages'=>$page->lastPage(),'total'=>$page->total()])->header('Cache-Control', 'private, no-store');
     }
 }

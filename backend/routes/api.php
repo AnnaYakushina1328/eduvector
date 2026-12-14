@@ -6,6 +6,13 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class])->group(function () {
+    Route::get('/materials/{material}/draft', [\App\Http\Controllers\Api\LearningWorkflowController::class,'draft']);
+    Route::put('/materials/{material}/draft', [\App\Http\Controllers\Api\LearningWorkflowController::class,'saveDraft']);
+    Route::put('/materials/{material}/deadline', [\App\Http\Controllers\Api\LearningWorkflowController::class,'deadline']);
+    Route::post('/materials/{material}/submissions/{id}/return', [\App\Http\Controllers\Api\LearningWorkflowController::class,'returnWork']);
+    Route::get('/notices', [\App\Http\Controllers\Api\LearningWorkflowController::class,'notices']);
+    Route::post('/notices/read', [\App\Http\Controllers\Api\LearningWorkflowController::class,'read']);
+    Route::get('/calendar', [\App\Http\Controllers\Api\LearningWorkflowController::class,'calendar']);
     Route::get('/materials/{material}/workspace', [WorkspaceController::class,'show']);
     Route::post('/materials/{material}/attachments', [WorkspaceController::class,'upload']);
     Route::get('/materials/{material}/attachments/{id}', [WorkspaceController::class,'download']);
@@ -49,6 +56,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class,'ro
 });
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ActiveAccount::class, 'role:admin'])->prefix('admin')->group(function () {
+    Route::post('/import-students', [\App\Http\Controllers\Api\LearningWorkflowController::class,'importStudents']);
     Route::get('/options', [\App\Http\Controllers\Api\AdminController::class,'options']);
     Route::post('/users', [\App\Http\Controllers\Api\AdminController::class,'save']);
     Route::put('/users/{user}', [\App\Http\Controllers\Api\AdminController::class,'save']);

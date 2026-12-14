@@ -73,7 +73,7 @@ export default function TeacherOverview() {
         <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"><h2 className="section-title mb-0">Последние результаты студентов</h2><Link to="/grades">Весь журнал</Link></div>
         {!recent.length ? <p className="text-secondary">Работ пока нет.</p> : <Table responsive hover>
           <thead><tr><th>Студент</th><th>Дисциплина</th><th>Работа</th><th>Результат</th><th>Оценка</th><th>Обновлено</th></tr></thead>
-          <tbody>{recent.map(a => <tr key={a.key}><td>{a.student || '—'}</td><td>{a.course || '—'}</td><td>{a.title || '—'}<small className="d-block text-secondary">{a.type}{a.material && <> · <Link to={`/materials/${a.material}`}>Открыть</Link></>}</small></td><td>{a.grade != null ? `${a.score}%` : a.status === 'processing' ? 'Выполняется' : 'На проверке'}</td><td>{a.grade ?? '—'}</td><td>{Number.isNaN(a.date.getTime()) ? '—' : a.date.toLocaleString('ru-RU')}</td></tr>)}</tbody>
+          <tbody>{recent.map(a => <tr key={a.key}><td>{a.student || '—'}</td><td>{a.course || '—'}</td><td>{a.title || '—'}<small className="d-block text-secondary">{a.type}{a.material && <> · <Link to={`/materials/${a.material}`}>Открыть</Link></>}</small></td><td>{a.grade != null ? `${a.score}%` : a.status === 'processing' ? 'Выполняется' : a.status==='returned'?'На доработке':'На проверке'}</td><td>{a.grade ?? '—'}</td><td>{Number.isNaN(a.date.getTime()) ? '—' : a.date.toLocaleString('ru-RU')}</td></tr>)}</tbody>
         </Table>}
       </article>
     </>}

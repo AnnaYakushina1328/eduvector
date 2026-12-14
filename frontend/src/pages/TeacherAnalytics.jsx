@@ -6,7 +6,24 @@ const color = v => v == null ? '#ebeae7' : v>=80 ? '#d0e6d9' : v>=60 ? '#f0dfb8'
 export default function TeacherAnalytics(){
   const [courses,setCourses]=useState(null), [course,setCourse]=useState(''), [group,setGroup]=useState(''), [page,setPage]=useState(1), [revision,setRevision]=useState(0), [result,setResult]=useState(null), [error,setError]=useState(false)
   useEffect(()=>{let active=true;api.get('api/courses').then(({data})=>{if(active){setCourses(data);setCourse(String(data[0]?.id??''))}}).catch(()=>{if(active)setError(true)});return()=>{active=false}},[])
-  useEffect(()=>{if(!course)return;let active=true;api.get('api/teaching/analytics',{params:{course_id:course,group_id:group||undefined,page}}).then(({data})=>{if(active){setResult({course,group,page,revision,data});setError(false)}}).catch(()=>{if(active)setError(true)});return()=>{active=false}},[course,group,page,revision])
+  useEffect(()=>{
+    if(!course)return
+    let active=true, running=false
+    const controller=new AbortController()
+    async function load(){
+      if(!active||running||document.hidden)return
+      running=true
+      try{
+        const {data}=await api.get('api/teaching/analytics',{params:{course_id:course,group_id:group||undefined,page},signal:controller.signal})
+        if(active){setResult({course,group,page,revision,data});setError(false)}
+      }catch{if(active)setError(true)}finally{running=false}
+    }
+    load()
+    const timer=setInterval(load,15000)
+    window.addEventListener('focus',load)
+    document.addEventListener('visibilitychange',load)
+    return()=>{active=false;controller.abort();clearInterval(timer);window.removeEventListener('focus',load);document.removeEventListener('visibilitychange',load)}
+  },[course,group,page,revision])
   const data=result?.course===course&&result?.group===group&&result?.page===page?result.data:null
   const groups=result?.course===course?result.data.groups:[]
   const weak=data?[...data.summary].filter(t=>t.weak>0).sort((a,b)=>b.weak-a.weak || a.average-b.average):[]
