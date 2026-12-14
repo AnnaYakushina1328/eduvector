@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\Topic;
 use Illuminate\Support\Facades\{DB, Storage};
 
-/** Deterministic, course-local prerequisite hypotheses, not causal proof. */
+/** Deterministic, prerequisite hypotheses, not causal proof. */
 class ContentGraph
 {
     public function forCourses(iterable $courseIds): array
@@ -40,7 +40,7 @@ class ContentGraph
                 'text'=>implode(' ', $text), 'materials_count'=>$t->materials->count(), 'quizzes_count'=>$t->quizzes->count()];
         }
         $vectors=$semantic->vectors($documents);
-        $edges = $this->infer($documents,$vectors);
+        $edges = $this->infer($documents,$vectors,true);
         foreach ($documents as &$document) unset($document['text']);
         return ['topics'=>$documents, 'edges'=>$edges, 'method'=>$vectors!==null && count($vectors)>0?'hybrid-e5-v1':'tfidf-v1'];
     }
@@ -60,7 +60,7 @@ class ContentGraph
         return $out;
     }
 
-    public function infer(array $documents, ?array $embeddings = null): array
+    public function infer(array $documents, ?array $embeddings = null, bool $cross = false): array
     {
         $groups = [];
         foreach ($documents as $d) $groups[$d['course_id']][] = $d;
@@ -114,6 +114,46 @@ class ContentGraph
                 usort($candidates, fn ($a,$b)=>($b['score'] <=> $a['score']) ?: ($a['source'] <=> $b['source']));
                 array_push($edges, ...array_slice($candidates,0,2));
             }
+        }
+        if (!$cross) return $edges;
+        // Cross-course direction requires explicit asymmetric title evidence, not course IDs or similarity alone.
+        $candidates=[]; $titles=[]; $bodies=[];
+        foreach ($documents as $d) {
+            $titles[$d['id']]=array_unique($this->terms($d['title']));
+            $bodies[$d['id']]=array_unique($this->terms($d['text']));
+        }
+        foreach ($documents as $a) foreach ($documents as $b) {
+            if ($a['course_id']===$b['course_id']) continue;
+            $x=$a['id']; $y=$b['id']; $ta=$titles[$x]; $tb=$titles[$y];
+            if (!$ta || !$tb || count(array_intersect($ta,$tb))===count($ta)) continue;
+            $forward=count(array_intersect($ta,$bodies[$y]))/count($ta);
+            $reverse=count(array_intersect($tb,$bodies[$x]))/count($tb);
+            if ($forward<1 || $reverse>=.5) continue;
+            $evidence='';
+            foreach (preg_split('/[.!?\n]+/u',strip_tags($b['text'])) as $sentence) {
+                if (count(array_intersect($ta,$this->terms($sentence)))===count($ta) && preg_match('/(?:использ|примен|требу|опира|необходим|основан|понадоб|предварительн|завис|с помощью)/ui',$sentence)) { $evidence=mb_substr(trim($sentence),0,250); break; }
+            }
+            if (!$evidence) continue;
+            $common=count(array_intersect($bodies[$x],$bodies[$y]));
+            $lex=$common/max(1,sqrt(count($bodies[$x])*count($bodies[$y])));
+            $sem=null;
+            if (isset($embeddings[$x],$embeddings[$y])) {
+                $sem=0.; foreach ($embeddings[$x] as $k=>$v) $sem+=$v*$embeddings[$y][$k];
+                $sem=max(0.,min(1.,$sem));
+            }
+            if ($lex<.12 || ($sem!==null && $sem<.76)) continue;
+            $score=$sem===null?.55*$forward+.45*$lex:.40*$forward+.30*$lex+.30*$sem;
+            $candidates[]=['source'=>$x,'target'=>$y,'score'=>round($score,4),'similarity'=>round($lex,4),'title_coverage'=>$forward,'terms'=>[$a['title']],'semantic_similarity'=>$sem,'evidence'=>$evidence,'cross_course'=>true,'reason'=>'Междисциплинарная гипотеза: явное асимметричное упоминание предварительной темы в учебном тексте.'];
+        }
+        usort($candidates,fn($a,$b)=>($b['score']<=>$a['score'])?:([$a['source'],$a['target']]<=>[$b['source'],$b['target']]));
+        $adj=[]; $incoming=[];
+        foreach ($edges as $e) $adj[$e['source']][]=$e['target'];
+        foreach ($candidates as $e) {
+            if (($incoming[$e['target']]??0)>=1) continue;
+            $queue=[$e['target']]; $seen=[];
+            while ($queue) { $id=array_pop($queue); if(isset($seen[$id]))continue; $seen[$id]=true; foreach($adj[$id]??[] as $next)$queue[]=$next; }
+            if (isset($seen[$e['source']])) continue;
+            $edges[]=$e; $adj[$e['source']][]=$e['target']; $incoming[$e['target']]=1;
         }
         return $edges;
     }

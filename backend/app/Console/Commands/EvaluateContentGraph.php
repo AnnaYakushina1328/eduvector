@@ -5,18 +5,19 @@ use App\Models\Course;
 use Illuminate\Console\Command;
 class EvaluateContentGraph extends Command
 {
-    protected $signature='eduvector:evaluate-graph {--live : Also analyze demo teacher courses}';
+    protected $signature='eduvector:evaluate-graph {--live : Also analyze demo teacher courses} {--extended : Use expanded fixture}';
     protected $description='Compare lexical and hybrid prerequisite inference on a small labeled fixture';
     public function handle(): int
     {
         config(['embeddings.timeout'=>180]);
-        $fixture=json_decode(file_get_contents(database_path('seeders/data/graph_benchmark.json')),true,512,JSON_THROW_ON_ERROR);
+        $file=$this->option('extended')?'graph_benchmark_extended.json':'graph_benchmark.json';
+        $fixture=json_decode(file_get_contents(database_path('seeders/data/'.$file)),true,512,JSON_THROW_ON_ERROR);
         $docs=$fixture['documents']; $gold=array_map(fn($p)=>implode(':',$p),$fixture['expected']);
         $graph=app(ContentGraph::class); $semantic=app(SemanticContent::class);
         $vectors=$semantic->vectors($docs);
-        $methods=['tfidf'=>$graph->infer($docs)];
-        if ($vectors!==null) $methods['hybrid']=$graph->infer($docs,$vectors);
-        $report=['fixture'=>'graph_benchmark.json','gold'=>$gold,'semantic_available'=>$vectors!==null,'methods'=>[]];
+        $methods=['tfidf'=>$graph->infer($docs,null,(bool)$this->option('extended'))];
+        if ($vectors!==null) $methods['hybrid']=$graph->infer($docs,$vectors,(bool)$this->option('extended'));
+        $report=['fixture'=>$file,'gold'=>$gold,'semantic_available'=>$vectors!==null,'methods'=>[]];
         foreach($methods as $name=>$edges) {
             $pred=array_map(fn($e)=>$e['source'].':'.$e['target'],$edges);
             $tp=count(array_intersect($pred,$gold)); $precision=count($pred)?$tp/count($pred):0; $recall=$tp/count($gold);
