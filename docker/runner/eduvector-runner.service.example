@@ -1,0 +1,15 @@
+# Install on VPS 2 after adjusting WorkingDirectory to the real checkout path.
+[Unit]
+Description=EduVector private execution stack
+Requires=docker.service wg-quick@wg-edu.service
+After=docker.service wg-quick@wg-edu.service
+PartOf=docker.service wg-quick@wg-edu.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/eduvector
+ExecStartPre=/bin/bash scripts/runner-worker-firewall.sh
+ExecStart=/bin/bash scripts/runner.sh up -d
+ExecStop=/bin/bash scripts/runner.sh stop
+[Install]
+WantedBy=multi-user.target

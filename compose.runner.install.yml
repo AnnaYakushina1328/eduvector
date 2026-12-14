@@ -1,0 +1,7 @@
+# MAINTENANCE ONLY: install packages while gateway is stopped; then recreate piston with base file.
+services:
+  piston:
+    restart: 'no'
+    networks: [runner_private, packages_download]
+networks:
+  packages_download: {}

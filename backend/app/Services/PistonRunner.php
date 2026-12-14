@@ -6,8 +6,23 @@ use RuntimeException;
 
 class PistonRunner {
     public const LANGUAGES = ['python'=>['3.12.0','main.py'],'javascript'=>['20.11.1','main.js'],'php'=>['8.2.3','main.php']];
-    public function enabled(): bool { return (bool) config('judge.piston_url') && (bool) config('judge.local_demo'); }
-    private function client() { return Http::acceptJson()->connectTimeout(2)->timeout(6); }
+    // Fixed private endpoint, reachable only through the dedicated WireGuard link.
+    public const REMOTE_URL = 'http://10.77.0.2:8081/api/v2';
+    public function remoteEnabled(): bool {
+        return (bool) config('judge.remote_enabled')
+            && rtrim((string) config('judge.piston_url'), '/') === self::REMOTE_URL
+            && preg_match('/\A[a-f0-9]{64}\z/D', (string) config('judge.remote_password')) === 1;
+    }
+    public function localDemo(): bool {
+        return !config('judge.remote_enabled') && config('app.env') !== 'production'
+            && (bool) config('judge.piston_url') && (bool) config('judge.local_demo');
+    }
+    public function enabled(): bool { return $this->remoteEnabled() || $this->localDemo(); }
+    private function client() {
+        $client = Http::acceptJson()->connectTimeout(2)->timeout(6)->withoutRedirecting();
+        if ($this->remoteEnabled()) $client = $client->withBasicAuth('eduvector', (string) config('judge.remote_password'));
+        return $client;
+    }
     private function url(string $path): string { return rtrim(config('judge.piston_url'),'/').$path; }
     public function ready(): bool {
         if (!$this->enabled()) return false;

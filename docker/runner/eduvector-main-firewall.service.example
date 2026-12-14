@@ -1,0 +1,15 @@
+# Install on VPS 1 after adjusting WorkingDirectory. Re-apply after Docker restart.
+[Unit]
+Description=EduVector firewall for the private execution network
+Requires=docker.service wg-quick@wg-edu.service
+After=docker.service wg-quick@wg-edu.service
+PartOf=docker.service wg-quick@wg-edu.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/eduvector
+ExecStartPre=/bin/bash scripts/runner-main-firewall.sh
+ExecStart=/bin/bash scripts/runner-main-start.sh
+ExecStop=/bin/bash scripts/prod.sh stop web backend
+[Install]
+WantedBy=multi-user.target

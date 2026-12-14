@@ -1,0 +1,60 @@
+# Run ONLY on the separate, disposable execution VM. No application or database volumes.
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston@sha256:2f66b7456189c4d713aa986d98eccd0b6ee16d26c7ec5f21b30e942756fd127a
+    restart: unless-stopped
+    privileged: true
+    tmpfs: ['/tmp:exec,size=1g']
+    volumes:
+      - packages:/piston/packages
+    environment:
+      PISTON_DISABLE_NETWORKING: 'true'
+      PISTON_MAX_CONCURRENT_JOBS: '2'
+      PISTON_MAX_PROCESS_COUNT: '64'
+      PISTON_MAX_OPEN_FILES: '64'
+      PISTON_MAX_FILE_SIZE: '2000000'
+      PISTON_OUTPUT_MAX_SIZE: '65536'
+      PISTON_COMPILE_TIMEOUT: '2000'
+      PISTON_RUN_TIMEOUT: '2000'
+      PISTON_COMPILE_CPU_TIME: '2000'
+      PISTON_RUN_CPU_TIME: '2000'
+      PISTON_COMPILE_MEMORY_LIMIT: '268435456'
+      PISTON_RUN_MEMORY_LIMIT: '268435456'
+      PISTON_LOG_LEVEL: WARN
+    networks: [runner_private]
+    logging:
+      options:
+        max-size: '10m'
+        max-file: '3'
+  gateway:
+    image: nginx:stable-alpine
+    restart: 'no' # systemd starts it after the firewall and WireGuard
+    user: '101:101'
+    entrypoint: [nginx, '-g', 'daemon off;']
+    command: []
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m,mode=1777']
+    volumes:
+      - ./docker/runner/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /etc/eduvector-runner/htpasswd:/etc/nginx/runner.htpasswd:ro
+    ports: ['10.77.0.2:8081:8081']
+    networks: [runner_private, gateway_ingress]
+    depends_on: [piston]
+    logging:
+      options:
+        max-size: '10m'
+        max-file: '3'
+volumes:
+  packages:
+networks:
+  runner_private:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: ev-run-private
+  gateway_ingress:
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: ev-run-gw

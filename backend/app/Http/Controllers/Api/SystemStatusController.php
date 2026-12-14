@@ -22,6 +22,6 @@ class SystemStatusController extends Controller {
         if ($runner->enabled()) {
             try { $checks['piston']=$runner->ready()?'ready':'unavailable'; } catch (\Throwable $e) { $checks['piston']='unavailable'; }
         }
-        return response()->json(['checks'=>$checks,'local_demo'=>$runner->enabled(),'debug'=>(bool)config('app.debug'),'checked_at'=>now()->toIso8601String()]);
+        return response()->json(['checks'=>$checks,'local_demo'=>$runner->localDemo(),'remote_runner'=>$runner->remoteEnabled(),'debug'=>(bool)config('app.debug'),'checked_at'=>now()->toIso8601String()]);
     }
 }

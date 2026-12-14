@@ -19,7 +19,7 @@ class ReviewQueueController extends Controller {
         return response()->json(compact('counts','courses','groups','rows'))->header('Cache-Control','private, no-store');
     }
     public function judge(Request $r) {
-        if(app(\App\Services\PistonRunner::class)->enabled()) { try { $ready=app(\App\Services\PistonRunner::class)->ready(); return response()->json(['ready'=>$ready,'message'=>$ready?'Piston: Python, JavaScript и PHP доступны (локальный режим).':'Piston: не все языки зарегистрированы.']); } catch(\Throwable $e) { return response()->json(['ready'=>false,'message'=>'Piston недоступен.']); } }
+        if(app(\App\Services\PistonRunner::class)->enabled()) { try { $ready=app(\App\Services\PistonRunner::class)->ready(); return response()->json(['ready'=>$ready,'message'=>$ready?'Piston: Python, JavaScript и PHP доступны.':'Piston: не все языки зарегистрированы.']); } catch(\Throwable $e) { return response()->json(['ready'=>false,'message'=>'Piston недоступен.']); } }
         if(!config('judge.url')) return response()->json(['ready'=>false,'message'=>'JUDGE0_URL не задан. Работы направляются преподавателю.']);
         try {
             $client=Http::timeout(5)->connectTimeout(3)->acceptJson();

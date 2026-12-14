@@ -1,0 +1,17 @@
+# Enabled by scripts/prod.sh ONLY when .env.production contains PISTON_REMOTE_ENABLED=true.
+# Before starting the backend, install the host firewall and WireGuard (docs/production-runner.md).
+services:
+  backend:
+    restart: 'no' # systemd starts it only after the firewall and WireGuard
+    environment:
+      PISTON_LOCAL_DEMO: 'false'
+      PISTON_REMOTE_ENABLED: 'true'
+      PISTON_URL: http://10.77.0.2:8081/api/v2
+      PISTON_REMOTE_PASSWORD: ${PISTON_REMOTE_PASSWORD:?Configure runner authentication first}
+    networks: [database, api, semantic, judge_egress]
+networks:
+  judge_egress:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: ev-judge

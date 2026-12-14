@@ -1,0 +1,8 @@
+# /etc/wireguard/wg-edu.conf on VPS 2. Never commit the filled file.
+[Interface]
+Address = 10.77.0.2/32
+PrivateKey = REPLACE_WITH_RUNNER_PRIVATE_KEY
+ListenPort = 51820
+[Peer]
+PublicKey = REPLACE_WITH_MAIN_PUBLIC_KEY
+AllowedIPs = 10.77.0.1/32
