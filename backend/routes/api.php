@@ -12,9 +12,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/materials/{material}/attachments/{id}/preview', [WorkspaceController::class,'preview']);
     Route::delete('/materials/{material}/attachments/{id}', [WorkspaceController::class,'remove']);
     Route::put('/materials/{material}/task', [WorkspaceController::class,'configure']);
-    Route::post('/materials/{material}/run', [WorkspaceController::class,'run'])->middleware('throttle:10,1');
-    Route::post('/materials/{material}/reference', [WorkspaceController::class,'reference'])->middleware('throttle:3,1');
-    Route::post('/materials/{material}/submissions', [WorkspaceController::class,'submit'])->middleware('throttle:6,1');
+    Route::post('/materials/{material}/run', [WorkspaceController::class,'run'])->middleware('throttle:10,1,practice-run:');
+    Route::post('/materials/{material}/reference', [WorkspaceController::class,'reference'])->middleware('throttle:3,1,practice-reference:');
+    Route::post('/materials/{material}/submissions', [WorkspaceController::class,'submit'])->middleware('throttle:6,1,practice-submit:');
+    Route::post('/materials/{material}/submissions/{id}/recheck', [WorkspaceController::class,'recheck'])->middleware('throttle:3,1,practice-recheck:');
     Route::put('/materials/{material}/submissions/{id}', [WorkspaceController::class,'review']);
     Route::get('/user', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -24,6 +25,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/quizzes/{quiz}', [LearningController::class, 'quiz']);
     Route::post('/quizzes/{quiz}/submit', [LearningController::class, 'submit']);
     Route::get('/adaptive', AdaptiveController::class)->middleware('role:student');
+    Route::get('/practice-results', [LearningController::class, 'practiceHistory']);
     Route::get('/attempts', [LearningController::class, 'history']);
     Route::get('/dashboard', DashboardController::class)->middleware('role:student,teacher,admin');
     Route::get('/admin/users', fn () => User::with('group')->orderBy('name')->get())->middleware('role:admin');

@@ -74,4 +74,14 @@ class LearningController extends Controller
         }
         return response()->json($query->latest('submitted_at')->orderByDesc('id')->get()->map(fn ($attempt) => $this->graded($attempt)));
     }
+    public function practiceHistory(Request $request)
+    {
+        $user=$request->user();
+        $q=DB::table('practice_submissions as s')->join('practice_tasks as p','p.id','=','s.practice_task_id')->join('materials as m','m.id','=','p.material_id')->join('topics as t','t.id','=','m.topic_id')->join('modules as mo','mo.id','=','t.module_id')->join('courses as c','c.id','=','mo.course_id')->join('users as u','u.id','=','s.user_id');
+        if($user->role==='student') $q->where('s.user_id',$user->id);
+        elseif($user->role==='teacher') $q->where('c.teacher_id',$user->id);
+        else abort_unless($user->role==='admin',403);
+        $rows=$q->select('s.id','s.status','s.score','s.feedback','s.created_at','s.updated_at','m.id as material_id','m.title as material','c.id as course_id','c.title as course','u.id as user_id','u.name as student')->orderByDesc('s.created_at')->orderByDesc('s.id')->get();
+        return response()->json($rows)->header('Cache-Control','private, no-store');
+    }
 }

@@ -32,12 +32,14 @@ class WorkspaceController extends Controller {
     }
     private function attachment(Material $m,int $id) { $a=DB::table('material_attachments')->where('material_id',$m->id)->where('id',$id)->first(); abort_unless($a,404); return $a; }
     public function download(Request $r, Material $material,int $id) { $this->access($r,$material); $a=$this->attachment($material,$id); return Storage::disk('local')->download($a->path,$a->name,['Content-Type'=>'application/octet-stream','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store']); }
-    public function preview(Request $r, Material $material,int $id) { $this->access($r,$material); $a=$this->attachment($material,$id); abort_if($a->size>2*1024*1024,422,'Файл слишком большой для просмотра.'); abort_unless(in_array($a->extension,['ipynb','js','py','php','sql','html','css','txt','md','json','csv']),422,'Доступно скачивание.'); $text=Storage::disk('local')->get($a->path); abort_unless(is_string($text)&&mb_check_encoding($text,'UTF-8'),422,'Нужен UTF-8.'); return response()->json(['text'=>$text]); }
+    public function preview(Request $r, Material $material,int $id) { $this->access($r,$material); $a=$this->attachment($material,$id); $types=['pdf'=>'application/pdf','png'=>'image/png','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','webp'=>'image/webp'];
+        if(isset($types[$a->extension])) { abort_if($a->size>20*1024*1024,422); $disk=Storage::disk('local'); abort_unless($disk->exists($a->path),404); $type=$types[$a->extension]; abort_unless((new \finfo(FILEINFO_MIME_TYPE))->file($disk->path($a->path))===$type,422,'Формат файла не соответствует расширению.'); return $disk->response($a->path,null,['Content-Type'=>$type,'X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store','Content-Security-Policy'=>"sandbox; default-src 'none'"],'inline'); }
+        abort_if($a->size>2*1024*1024,422,'Файл слишком большой для просмотра.'); abort_unless(in_array($a->extension,['ipynb','js','py','php','sql','html','css','txt','md','json','csv']),422,'Доступно скачивание.'); $text=Storage::disk('local')->get($a->path); abort_unless(is_string($text)&&mb_check_encoding($text,'UTF-8'),422,'Нужен UTF-8.'); return response()->json(['text'=>$text]); }
     public function remove(Request $r, Material $material,int $id) { $this->access($r,$material,true); $a=$this->attachment($material,$id); DB::table('material_attachments')->where('id',$id)->delete(); Storage::disk('local')->delete($a->path); return response()->noContent(); }
     public function configure(Request $r, Material $material) {
         $this->access($r,$material,true); abort_unless($material->type==='practice',422);
-        $v=$r->validate(['language'=>'required|in:javascript,python,php,sql,html,text','starter'=>'nullable|string|max:50000','cases'=>'present|array|max:10','cases.*.input'=>'present|nullable|string|max:4000','cases.*.expected'=>'present|nullable|string|max:4000','cases.*.hidden'=>'required|boolean']);
-        DB::transaction(function() use($material,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); abort_if($task && DB::table('practice_submissions')->where('practice_task_id',$task->id)->exists(),409,'Есть решения. Создайте новый материал.'); DB::table('practice_tasks')->updateOrInsert(['material_id'=>$material->id],['language'=>$v['language'],'starter'=>$v['starter']??'','cases'=>json_encode($v['cases'],JSON_THROW_ON_ERROR),'updated_at'=>now()]); });
+        $v=$r->validate(['language'=>'required|in:javascript,python,php,sql,html,text','starter'=>'nullable|string|max:50000','sql_setup'=>'nullable|string|max:60000','cases'=>'present|array|max:10','cases.*.input'=>'present|nullable|string|max:4000','cases.*.expected'=>'present|nullable|string|max:4000','cases.*.hidden'=>'required|boolean']);
+        DB::transaction(function() use($material,$v) { Material::whereKey($material->id)->lockForUpdate()->firstOrFail(); $task=$this->task($material); abort_if($task && DB::table('practice_submissions')->where('practice_task_id',$task->id)->exists(),409,'Есть решения. Создайте новый материал.'); DB::table('practice_tasks')->updateOrInsert(['material_id'=>$material->id],['language'=>$v['language'],'starter'=>$v['starter']??'','sql_setup'=>$v['language']==='sql'?($v['sql_setup']??null):null,'cases'=>json_encode($v['cases'],JSON_THROW_ON_ERROR),'updated_at'=>now()]); });
         return response()->noContent();
     }
     public function submit(Request $r,Material $material) {
@@ -62,6 +64,23 @@ class WorkspaceController extends Controller {
         $v=$r->validate(['code'=>'required|string|max:50000']); $task=$this->task($material); abort_unless($task,422,'Сначала сохраните настройки.');
         $cases=json_decode($task->cases,true); abort_unless(count($cases),422,'Добавьте тесты.');
         try { return response()->json(app(PistonRunner::class)->evaluate($task->language,$v['code'],$cases)); } catch(\Throwable $e) { abort(503,'Исполнитель недоступен.'); }
+    }
+    public function recheck(Request $r, Material $material, int $id) {
+        $this->access($r,$material,true);
+        $task=$this->task($material); abort_unless($task,404);
+        $runner=app(PistonRunner::class); $cases=json_decode($task->cases,true);
+        abort_unless($runner->enabled() && isset(PistonRunner::LANGUAGES[$task->language]) && count($cases),422,'Для задания нет доступных автотестов.');
+        $s=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$id)->first();
+        abort_unless($s,404); abort_if($s->status==='processing',409,'Проверка уже выполняется.');
+        try { $result=$runner->evaluate($task->language,$s->code,$cases); } catch(\Throwable $e) { abort(503,'Автопроверка недоступна. Прежняя оценка сохранена.'); }
+        DB::transaction(function() use($s,$result,$task,$material) {
+            $current=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$s->id)->lockForUpdate()->first();
+            abort_unless($current,404);
+            foreach(['updated_at','status','score','feedback','test_results'] as $field) abort_if($current->$field!==$s->$field,409,'Работа была изменена. Обновите список.');
+            DB::table('practice_submissions')->where('id',$s->id)->update(['score'=>$result['score'],'feedback'=>$result['feedback'],'status'=>'graded','test_results'=>json_encode($result['results'],JSON_THROW_ON_ERROR),'updated_at'=>now()]);
+            if($result['score']===100) $this->complete($material->id,$s->user_id);
+        });
+        return response()->json($result)->header('Cache-Control','private, no-store');
     }
     private function complete(int $mid,int $uid): void { MaterialProgress::upsert([['material_id'=>$mid,'user_id'=>$uid,'completed_at'=>now()]],['material_id','user_id'],['completed_at']); }
     public function review(Request $r,Material $material,int $id) { $this->access($r,$material,true); $v=$r->validate(['score'=>'required|integer|min:0|max:100','feedback'=>'nullable|string|max:5000']); $task=$this->task($material); abort_unless($task,404); DB::transaction(function() use($task,$id,$v,$material) { $s=DB::table('practice_submissions')->where('practice_task_id',$task->id)->where('id',$id)->lockForUpdate()->first(); abort_unless($s,404); abort_if($s->status==='processing',409,'Проверка ещё выполняется.'); DB::table('practice_submissions')->where('id',$id)->update(['score'=>$v['score'],'feedback'=>$v['feedback']??'','status'=>'graded','updated_at'=>now()]); if($v['score']>=60) $this->complete($material->id,$s->user_id); }); return response()->noContent(); }

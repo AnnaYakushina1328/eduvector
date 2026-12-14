@@ -3,10 +3,11 @@
 namespace App\Services;
 
 use App\Models\{MaterialProgress, QuizAttempt, Topic, User};
+use Illuminate\Support\Facades\DB;
 
 class RecommendationEngine
 {
-    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85): array
+    public function build(User $user, bool $useGraph = true, float $testWeight = .8, float $decay = .85, bool $usePractice = true): array
     {
         if ($testWeight < 0 || $testWeight > 1 || $decay < 0 || $decay > 1) {
             throw new \InvalidArgumentException("Weights must be between zero and one.");
@@ -20,6 +21,18 @@ class RecommendationEngine
             ->with('quiz:id,topic_id')->latest('submitted_at')->orderByDesc('id')->get()->groupBy(fn ($a) => $a->quiz->topic_id);
         $completed = MaterialProgress::where('user_id', $user->id)->whereNotNull('completed_at')
             ->whereIn('material_id', $topics->flatMap(fn ($t) => $t->materials->pluck('id')))->pluck('material_id')->flip();
+        // Latest graded submission per task; pending submissions and other users never count.
+        $practice = collect();
+        if ($usePractice) {
+            $practice = DB::table('practice_submissions as s')
+                ->join('practice_tasks as t', 't.id', '=', 's.practice_task_id')
+                ->join('materials as m', 'm.id', '=', 't.material_id')
+                ->where('s.user_id', $user->id)->where('s.status', 'graded')->whereNotNull('s.score')
+                ->where('m.type', 'practice')->whereIn('m.topic_id', $topics->keys())
+                ->orderByDesc('s.created_at')->orderByDesc('s.id')
+                ->get(['s.practice_task_id', 's.score', 'm.topic_id'])
+                ->unique('practice_task_id')->groupBy('topic_id');
+        }
         $nodes = []; $edges = []; $parents = []; $needs = [];
         foreach ($topics as $topic) {
             $recent = $attempts->get($topic->id, collect())->take(3)->values();
@@ -32,14 +45,23 @@ class RecommendationEngine
             $done = $topic->materials->filter(fn ($m) => $completed->has($m->id))->count();
             $progress = $count ? 100 * $done / $count : null;
             $mastery = $test === null ? null : ($progress === null ? $test : $testWeight * $test + (1 - $testWeight) * $progress);
+            $graded = $practice->get($topic->id, collect());
+            $practical = $graded->avg('score');
+            if ($practical !== null) {
+                // Preserve the original test/progress model when practice is absent.
+                // With both forms of evidence: 5:3 assessment weights; progress remains 20% by default.
+                $assessment = $test === null ? $practical : (.625 * $test + .375 * $practical);
+                $mastery = $progress === null ? $assessment : $testWeight * $assessment + (1 - $testWeight) * $progress;
+            }
             $nodes[$topic->id] = ['id' => $topic->id, 'title' => $topic->title, 'course_id' => $topic->module->course_id,
                 'course' => $topic->module->course->title, 'test_score' => $test === null ? null : round($test, 2),
                 'mastery' => $mastery === null ? null : round($mastery, 2), 'progress' => $progress === null ? null : round($progress, 2),
+                'practice_score' => $practical === null ? null : round($practical, 2), 'practice_tasks_used' => $graded->count(),
                 'attempts_used' => $recent->count(), 'quizzes' => $topic->quizzes->toArray()];
             $parents[$topic->id] = $topic->prerequisites->pluck('id')->filter(fn ($id) => $topics->has($id))->values()->all();
             foreach ($parents[$topic->id] as $id) $edges[] = ['source' => $id, 'target' => $topic->id];
-            if ($mastery !== null && $mastery < 80) $needs[$topic->id] = ['weight' => (100 - $mastery) / 100, 'reason' => 'Низкий уровень освоения текущей темы.'];
-            elseif ($mastery === null) $needs[$topic->id] = ['weight' => .25, 'reason' => 'Недостаточно результатов тестирования; требуется первичная проверка.'];
+            if ($mastery !== null && $mastery < 80) $needs[$topic->id] = ['weight' => (100 - $mastery) / 100, 'reason' => $practical !== null && $practical < 60 ? 'Низкий результат практических заданий; требуется повторение темы.' : 'Низкий уровень освоения текущей темы.'];
+            elseif ($mastery === null) $needs[$topic->id] = ['weight' => .25, 'reason' => 'Недостаточно оценённых результатов; требуется первичная проверка.'];
         }
         // Propagate each measured deficit along shortest prerequisite paths. Visited set prevents cycles.
         foreach ($nodes as $id => $node) {

@@ -26,6 +26,11 @@ class PistonWorkspaceTest extends TestCase {
         Sanctum::actingAs(User::where('role','teacher')->firstOrFail());
         $history=$this->getJson($url.'/workspace')->assertOk()->json('submissions.0.test_results');
         $this->assertSame('SECRET',json_decode($history,true)[1]['input']);
+        $id=$this->getJson($url.'/workspace')->json('submissions.0.id');
+        $this->postJson($url.'/submissions/'.$id.'/recheck')->assertOk()->assertJsonPath('score',50);
+        Sanctum::actingAs(User::where('role','student')->firstOrFail());
+        $this->postJson($url.'/submissions/'.$id.'/recheck')->assertForbidden();
+        Sanctum::actingAs(User::where('role','teacher')->firstOrFail());
         Http::assertSent(fn($r)=>$r['language']==='javascript' && $r['version']==='20.11.1');
     }
 }

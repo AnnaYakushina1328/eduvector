@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { Alert, Table } from 'react-bootstrap'
+import { Alert, Button, Table } from 'react-bootstrap'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { AuthContext } from '../contexts/AuthContext'
@@ -24,34 +24,41 @@ function topicState(topic) {
 
 export default function Dashboard() {
   const { user } = useContext(AuthContext)
-  const [state, setState] = useState({ loading: true, error: '', dashboard: null, attempts: [], adaptive: null })
+  const [state, setState] = useState({ loading: true, error: '', dashboard: null, attempts: [], adaptive: null, practice: [] })
+  const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
-    let active = true
+    let active = true, seq = 0
 
     async function load() {
+      const n = ++seq
       try {
         const requests = [api.get('api/dashboard')]
         if (user.role === 'student' || user.role === 'teacher') requests.push(api.get('api/attempts'))
         if (user.role === 'student') requests.push(api.get('api/adaptive'))
+        if (user.role === 'teacher') requests.push(api.get('api/practice-results'))
         const responses = await Promise.all(requests)
-        if (!active) return
+        if (!active || n !== seq) return
         const [dashboardRes, attemptsRes, adaptiveRes] = responses
         setState({
           loading: false,
           error: '',
           dashboard: dashboardRes.data,
           attempts: attemptsRes?.data || [],
-          adaptive: adaptiveRes?.data || null,
+          adaptive: user.role === 'student' ? adaptiveRes?.data || null : null,
+          practice: user.role === 'teacher' ? adaptiveRes?.data || [] : [],
         })
       } catch {
-        if (active) setState((prev) => ({ ...prev, loading: false, error: 'Не удалось загрузить данные дашборда.' }))
+        if (active && n === seq) setState((prev) => ({ ...prev, loading: false, error: 'Не удалось загрузить данные дашборда.' }))
       }
     }
 
     load()
-    return () => { active = false }
-  }, [user.role])
+    const onFocus = () => { if (document.visibilityState === 'visible') load() }
+    const timer = user.role === 'teacher' ? setInterval(onFocus, 15000) : null
+    if (user.role === 'teacher') { window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus) }
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
+  }, [user.role, refresh])
 
   const prepared = useMemo(() => {
     if (!state.dashboard) return null
@@ -95,11 +102,13 @@ export default function Dashboard() {
   }
 
   if (user.role === 'teacher') {
+    const grade = score => score >= 90 ? 5 : score >= 75 ? 4 : score >= 60 ? 3 : 2
+    const recent = [...state.attempts.map(a => ({key:`q${a.id}`, student:a.user.name, course:a.quiz.topic.module.course.title, title:a.quiz.title, type:'Тест', score:a.score, grade:a.grade, date:a.submitted_at})), ...state.practice.map(a => ({key:`p${a.id}`, student:a.student, course:a.course, title:a.material, type:'Практика', score:a.score, grade:a.status==='graded' && a.score!==null ? grade(Number(a.score)) : null, date:a.updated_at || a.created_at, status:a.status}))].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,8)
     return (
       <section className="section-stack">
         <div className="hero-panel">
           
-          <h1 className="hero-title">Обзор обучения</h1>
+          <h1 className="hero-title">Обзор обучения</h1><Button variant="outline-secondary" size="sm" onClick={()=>setRefresh(x=>x+1)}>Обновить</Button>
           
         </div>
         <div className="metrics-grid">
@@ -107,10 +116,10 @@ export default function Dashboard() {
         </div>
         <article className="section-card">
           <h2 className="section-title">Последние результаты студентов</h2>
-          {!state.attempts.length ? <div className="empty-state">Результаты тестирования пока отсутствуют.</div> : (
+          {!recent.length ? <div className="empty-state">Работ пока нет.</div> : (
             <Table responsive hover>
-              <thead><tr><th>Студент</th><th>Дисциплина</th><th>Тест</th><th>Результат</th><th>Оценка</th><th>Дата</th></tr></thead>
-              <tbody>{state.attempts.slice(0, 8).map((attempt) => <tr key={attempt.id}><td>{attempt.user.name}</td><td>{attempt.quiz.topic.module.course.title}</td><td>{attempt.quiz.title}</td><td>{attempt.score}%</td><td>{attempt.grade}</td><td>{new Date(attempt.submitted_at).toLocaleString('ru-RU')}</td></tr>)}</tbody>
+              <thead><tr><th>Студент</th><th>Дисциплина</th><th>Работа</th><th>Результат</th><th>Оценка</th><th>Дата</th></tr></thead>
+              <tbody>{recent.map(a => <tr key={a.key}><td>{a.student}</td><td>{a.course}</td><td>{a.title}<small className="d-block text-secondary">{a.type}</small></td><td>{a.grade!=null?`${a.score}%`:a.status==='processing'?'Выполняется':'На проверке'}</td><td>{a.grade??'—'}</td><td>{new Date(a.date).toLocaleString('ru-RU')}</td></tr>)}</tbody>
             </Table>
           )}
         </article>
