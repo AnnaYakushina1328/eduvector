@@ -12,7 +12,7 @@ class LearningToolsTest extends TestCase {
         $this->seed(EduVectorDemoSeeder::class);
         config(['app.key'=>'base64:'.base64_encode(str_repeat('x',32))]);
         $teacher=User::where('role','teacher')->firstOrFail(); $student=User::where('role','student')->firstOrFail();
-        $source=Quiz::firstOrFail(); $target=$source->topic->quizzes()->create(['title'=>'Новый тест','question_limit'=>1]);
+        $source=Quiz::firstOrFail(); $target=Material::firstOrFail()->topic->quizzes()->create(['title'=>'Новый тест','question_limit'=>1]);
         Sanctum::actingAs($teacher);
         $this->postJson("/api/teaching/quizzes/$target->id/copy-question",['question_id'=>$source->questions()->firstOrFail()->id])->assertCreated();
         $this->postJson("/api/teaching/quizzes/$target->id/questions",['text'=>'Новый вопрос','position'=>2,'options'=>['A','B'],'correct'=>0])->assertOk();

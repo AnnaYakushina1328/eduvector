@@ -11,7 +11,9 @@ class LearningInsightsController extends Controller
     public function route(Request $request, RecommendationEngine $engine, LearningRoute $route)
     {
         abort_unless($request->user()->role === 'student',403);
-        return response()->json($route->build($engine->build($request->user(), automaticGraph:true)));
+        $data=$engine->build($request->user(), automaticGraph:true);
+        $sequence=app(\App\Services\StudySequence::class);
+        return response()->json($sequence->route($data,$sequence->all($request->user()),$route->build($data)))->header('Cache-Control','private, no-store');
     }
 
     public function analytics(Request $request, RecommendationEngine $engine, ContentGraph $graph)

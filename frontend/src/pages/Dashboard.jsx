@@ -55,8 +55,8 @@ export default function Dashboard() {
 
     load()
     const onFocus = () => { if (document.visibilityState === 'visible') load() }
-    const timer = user.role === 'teacher' ? setInterval(onFocus, 15000) : null
-    if (user.role === 'teacher') { window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus) }
+    const timer = user.role !== 'admin' ? setInterval(onFocus, 15000) : null
+    if (user.role !== 'admin') { window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus) }
     return () => { active = false; clearInterval(timer); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
   }, [user.role, refresh])
 
@@ -68,10 +68,9 @@ export default function Dashboard() {
     const avgGrade = attempts.length ? (attempts.reduce((sum, item) => sum + item.grade, 0) / attempts.length).toFixed(1).replace('.', ',') : '—'
     const avgScore = attempts.length ? Math.round(attempts.reduce((sum, item) => sum + item.score, 0) / attempts.length) : null
     const adaptiveTopics = state.adaptive?.topics || []
-    const progressValues = adaptiveTopics.map((item) => item.progress).filter((value) => value !== null)
-    const overallProgress = progressValues.length ? Math.round(progressValues.reduce((sum, value) => sum + value, 0) / progressValues.length) : 0
+    const overallProgress = state.adaptive?.learning_progress?.percent ?? 0
     const mastered = adaptiveTopics.filter((item) => item.mastery !== null && item.mastery >= 80).length
-    const recommendations = (state.adaptive?.recommendations || []).slice(0, 3)
+    const recommendations = (state.adaptive?.recommendations || []).filter(r=>!r.locked).slice(0, 3)
 
     return { courses, attempts, lastAttempts, avgGrade, avgScore, overallProgress, mastered, recommendations }
   }, [state])
@@ -86,7 +85,7 @@ export default function Dashboard() {
     return <section className="ev-overview">
       <header className="ev-heading"><h1>Обзор обучения</h1><Link to="/courses">Все дисциплины <ArrowRight size={16}/></Link></header>
       <div className="ev-summary">
-        <div className="ev-progress"><svg viewBox="0 0 90 90" role="img" aria-label={`Средний прогресс по темам ${overallProgress}%`}><circle cx="45" cy="45" r="37" fill="none" stroke="#e9e3d8" strokeWidth="7"/><circle cx="45" cy="45" r="37" fill="none" stroke="#ad894a" strokeWidth="7" strokeDasharray={`${overallProgress * 2 * Math.PI * 37 / 100} ${2 * Math.PI * 37}`} transform="rotate(-90 45 45)"/><text x="45" y="50" textAnchor="middle" fontSize="20" fontWeight="600" fill="#292929">{overallProgress}%</text></svg><span>Прогресс<br/><small>по темам</small></span></div>
+        <div className="ev-progress"><svg viewBox="0 0 90 90" role="img" aria-label={`Прогресс обязательных действий ${overallProgress}%`}><circle cx="45" cy="45" r="37" fill="none" stroke="#dfe9f3" strokeWidth="7"/><circle cx="45" cy="45" r="37" fill="none" stroke="#0078d4" strokeWidth="7" strokeDasharray={`${overallProgress * 2 * Math.PI * 37 / 100} ${2 * Math.PI * 37}`} transform="rotate(-90 45 45)"/><text x="45" y="50" textAnchor="middle" fontSize="20" fontWeight="600" fill="#24364b">{overallProgress}%</text></svg><span>Прогресс<br/><small>по заданиям и теории</small></span></div>
         <div><strong>{courses.length}</strong><span>Дисциплины</span></div><div><strong>{avgGrade}</strong><span>Средний балл</span></div><div><strong>{mastered}/{topics.length}</strong><span>Освоено тем</span></div>
       </div>
       <div className="ev-main-grid">
@@ -95,7 +94,7 @@ export default function Dashboard() {
           <div className="ev-course-map">{courses.map(c => {const list = topics.filter(t => String(t.course_id) === String(c.id)); return <Link key={c.id} to={`/courses/${c.id}`} className="ev-map-row"><span>{c.title}</span><div className="ev-topic-cells">{list.map(t => <span key={t.id} className={topicState(t)} title={`${t.title}: ${t.mastery === null ? 'Не проверено' : `${t.mastery}%`}`} aria-label={`${t.title}: ${t.mastery === null ? 'Не проверено' : `${t.mastery}%`}`}/>)}</div><small>{list.filter(t => t.mastery !== null && t.mastery >= 80).length}/{list.length}</small></Link>})}</div>
           <footer className="ev-muted">Проверено тем: {checked} из {topics.length}</footer>
         </article>
-        <div className="ev-side"><article className="ev-sheet"><header><h2>Продолжить обучение</h2></header>{recommendations.length ? recommendations.map(r => <Link className="ev-next" key={`${r.kind}-${r.id}`} to={r.kind === 'quiz' ? `/quizzes/${r.id}` : `/courses/${r.course_id}`} title={r.reason}><span><small>{r.kind === 'quiz' ? 'Тест' : r.type === 'practice' ? 'Практика' : 'Теория'}</small><strong>{r.title}</strong></span><ArrowRight size={16}/></Link>) : <p className="text-secondary">Нет рекомендаций</p>}<Link className="ev-all" to="/recommendations">Все рекомендации <ArrowRight size={14}/></Link></article>
+        <div className="ev-side"><article className="ev-sheet"><header><h2>Продолжить обучение</h2></header>{recommendations.length ? recommendations.map(r => <Link className="ev-next" key={`${r.kind}-${r.id}`} to={r.kind === 'quiz' ? `/quizzes/${r.id}` : `/materials/${r.id}`} title={r.reason}><span><small>{r.kind === 'quiz' ? 'Тест' : r.type === 'practice' ? 'Практика' : 'Теория'}</small><strong>{r.title}</strong></span><ArrowRight size={16}/></Link>) : <p className="text-secondary">Нет рекомендаций</p>}<Link className="ev-all" to="/route">Мой маршрут <ArrowRight size={14}/></Link><Link className="ev-all" to="/recommendations">Все рекомендации <ArrowRight size={14}/></Link></article>
         <article className="ev-sheet"><header><h2>Последние тесты</h2><Link to="/grades">Журнал <ArrowRight size={14}/></Link></header><AttemptsChart attempts={lastAttempts}/><footer className="ev-muted">Всего попыток: {state.attempts.length}</footer></article></div>
       </div>
     </section>

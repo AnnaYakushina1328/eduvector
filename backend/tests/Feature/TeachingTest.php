@@ -11,14 +11,19 @@ class TeachingTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_teacher_manages_content_and_student_access(): void
+    public function test_teacher_manages_content_but_admin_controls_enrollment(): void
     {
         $this->seed(EduVectorDemoSeeder::class);
         $teacher=User::where('role','teacher')->firstOrFail();
         $student=User::where('role','student')->firstOrFail();
         Sanctum::actingAs($teacher);
         $this->getJson('/api/teaching')->assertOk()->assertJsonCount(1,'courses');
-        $course=$this->postJson('/api/teaching/content/courses',['title'=>'Новая дисциплина'])->assertCreated()->json('id');
+        $this->postJson('/api/teaching/content/courses',['title'=>'Запрет'])->assertForbidden();
+        $admin=User::where('role','admin')->firstOrFail();
+        Sanctum::actingAs($admin);
+        $course=$this->postJson('/api/admin/courses',['title'=>'Новая дисциплина','teacher_id'=>$teacher->id])->assertCreated()->json('id');
+        Sanctum::actingAs($teacher);
+        $this->getJson('/api/teaching')->assertOk()->assertJsonCount(2,'courses')->assertJsonMissingPath('students');
         $module=$this->postJson('/api/teaching/content/modules',['title'=>'Модуль','course_id'=>$course,'position'=>1])->assertCreated()->json('id');
         $topic=$this->postJson('/api/teaching/content/topics',['title'=>'Тема','module_id'=>$module,'position'=>1])->assertCreated()->json('id');
         $material=$this->postJson('/api/teaching/content/materials',['title'=>'Материал','topic_id'=>$topic,'type'=>'theory','difficulty'=>1,'content'=>'Текст'])->assertCreated()->json('id');
@@ -29,7 +34,11 @@ class TeachingTest extends TestCase
         Sanctum::actingAs($student);
         $this->getJson("/api/courses/$course")->assertForbidden();
         Sanctum::actingAs($teacher);
-        $this->putJson("/api/teaching/courses/$course/enrollment",['student_id'=>$student->id,'enrolled'=>true])->assertNoContent();
+        $this->putJson("/api/teaching/courses/$course/enrollment",['student_id'=>$student->id,'enrolled'=>true])->assertForbidden();
+        Sanctum::actingAs($student);
+        $this->getJson("/api/courses/$course")->assertForbidden();
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/admin/courses/$course/enroll-group",['group_id'=>$student->group_id])->assertOk()->assertJsonPath('added',1);
         Sanctum::actingAs($student);
         $this->getJson('/api/courses')->assertOk()->assertJsonFragment(['id'=>$course,'title'=>'Новая дисциплина']);
         $this->getJson("/api/courses/$course")->assertOk()
@@ -42,13 +51,13 @@ class TeachingTest extends TestCase
         $this->getJson('/api/teaching')->assertForbidden();
         $this->postJson('/api/teaching/content/courses',['title'=>'Запрет'])->assertForbidden();
         Sanctum::actingAs($teacher);
-        $this->putJson("/api/teaching/courses/$course/enrollment",['student_id'=>$student->id,'enrolled'=>false])->assertNoContent();
+        $this->putJson("/api/teaching/courses/$course/enrollment",['student_id'=>$student->id,'enrolled'=>false])->assertForbidden();
         Sanctum::actingAs($student);
-        $this->getJson("/api/courses/$course")->assertForbidden();
-        $this->getJson('/api/courses')->assertOk()->assertJsonMissing(['title'=>'Новая дисциплина']);
+        $this->getJson("/api/courses/$course")->assertOk();
+        $this->assertDatabaseHas('course_enrollments',['course_id'=>$course,'user_id'=>$student->id]);
         Sanctum::actingAs($teacher);
-        $this->deleteJson("/api/teaching/content/courses/$course")->assertNoContent();
-        $this->assertDatabaseMissing('courses',['id'=>$course]);
+        $this->deleteJson("/api/teaching/content/courses/$course")->assertForbidden();
+        $this->assertDatabaseHas('courses',['id'=>$course]);
     }
 
     public function test_teacher_cannot_modify_foreign_courses_or_used_tests_or_create_cycles(): void
@@ -64,7 +73,7 @@ class TeachingTest extends TestCase
         $quiz->attempts()->create(['user_id'=>$student->id,'correct_count'=>1,'question_count'=>1,'score'=>100,'submitted_at'=>now()]);
         $this->postJson("/api/teaching/quizzes/$quiz->id/questions",['text'=>'Новый','position'=>2,'options'=>['A','B'],'correct'=>0])->assertStatus(409);
         $this->deleteJson("/api/teaching/content/quizzes/$quiz->id")->assertStatus(409);
-        $this->deleteJson("/api/teaching/content/courses/$course->id")->assertStatus(409);
+        $this->deleteJson("/api/teaching/content/courses/$course->id")->assertForbidden();
         $first=Topic::where('title','Переменные')->firstOrFail();
         $last=Topic::where('title','Циклы')->firstOrFail();
         $this->putJson("/api/teaching/topics/$first->id/prerequisite",['prerequisite_id'=>$last->id,'linked'=>true])->assertUnprocessable();

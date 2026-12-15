@@ -18,6 +18,8 @@ class LearningFlowTest extends TestCase
         Sanctum::actingAs($student);
         $material = Material::firstOrFail();
         $quiz = Quiz::firstOrFail();
+        // This test checks scoring; put its quiz in the initially accessible topic.
+        $quiz->update(['topic_id'=>$material->topic_id]);
         $question = $quiz->questions()->firstOrFail();
         $option = $question->options()->where('is_correct', true)->firstOrFail();
         $this->postJson('/api/materials/'.$material->id.'/complete')->assertOk();

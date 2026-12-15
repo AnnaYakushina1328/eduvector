@@ -3,7 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Material, MaterialProgress, Quiz, QuizAttempt};
-use App\Services\LearningAccess;
+use App\Services\StudySequence;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Crypt};
 use Illuminate\Validation\ValidationException;
@@ -12,7 +12,7 @@ class LearningController extends Controller
 {
     public function complete(Request $request, Material $material)
     {
-        LearningAccess::student($request->user(), $material->topic->module->course);
+        app(StudySequence::class)->assertOpen($request->user(), $material);
         abort_unless($material->type === 'theory', 422, 'Практика засчитывается после проверки решения.');
         $now = now();
         MaterialProgress::upsert([['material_id' => $material->id, 'user_id' => $request->user()->id, 'completed_at' => $now]], ['material_id', 'user_id'], ['completed_at']);
@@ -21,7 +21,7 @@ class LearningController extends Controller
 
     public function quiz(Request $request, Quiz $quiz)
     {
-        LearningAccess::student($request->user(), $quiz->topic->module->course);
+        app(StudySequence::class)->assertOpen($request->user(), $quiz);
         $quiz->load(['questions' => fn ($q) => $q->orderBy('position')->orderBy('id'), 'questions.options']);
         $limit=(int)$quiz->question_limit;
         if ($limit > 0 && $limit < $quiz->questions->count()) {
@@ -34,7 +34,7 @@ class LearningController extends Controller
 
     public function submit(Request $request, Quiz $quiz)
     {
-        LearningAccess::student($request->user(), $quiz->topic->module->course);
+        app(StudySequence::class)->assertOpen($request->user(), $quiz);
         $input = $request->validate(['answers' => 'required|array', 'answers.*.question_id' => 'required|integer|distinct', 'answers.*.option_id' => 'required|integer', 'selection_token'=>'nullable|string|max:20000']);
         return DB::transaction(function () use ($request, $quiz, $input) {
         $quiz=$quiz->newQuery()->whereKey($quiz->id)->lockForUpdate()->firstOrFail();
@@ -71,6 +71,16 @@ class LearningController extends Controller
         });
         return response()->json($this->graded($attempt), 201);
         });
+    }
+
+    public function materialNavigation(Request $request, Material $material)
+    {
+        return response()->json(app(StudySequence::class)->navigation($request->user(), $material))->header('Cache-Control','private, no-store');
+    }
+
+    public function quizNavigation(Request $request, Quiz $quiz)
+    {
+        return response()->json(app(StudySequence::class)->navigation($request->user(), $quiz))->header('Cache-Control','private, no-store');
     }
 
     private function graded(QuizAttempt $attempt): array

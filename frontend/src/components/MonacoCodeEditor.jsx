@@ -15,5 +15,5 @@ self.MonacoEnvironment = { getWorker(_, label) {
 } }
 loader.config({ monaco })
 export default function CodeEditor({value, onChange, language='text', label='Редактор кода', height=300}) {
-  return <div className="border rounded overflow-hidden my-2"><div className="px-3 py-2 bg-dark text-light small d-flex justify-content-between"><span>{label}</span><span>{language}</span></div><Editor height={height} language={language==='text'?'plaintext':language} theme="vs-dark" value={value} onChange={v=>onChange(v ?? '')} options={{automaticLayout:true, minimap:{enabled:false},fontSize:14,tabSize:4,scrollBeyondLastLine:false,wordWrap:'on',ariaLabel:label,accessibilitySupport:'auto'}}/></div>
+  return <div className="border rounded overflow-hidden my-2"><div className="px-3 py-2 ev-editor-head small d-flex justify-content-between"><span>{label}</span><span>{language}</span></div><Editor height={height} language={language==='text'?'plaintext':language} theme="vs" value={value} onChange={v=>onChange(v ?? '')} options={{automaticLayout:true, minimap:{enabled:false},fontSize:14,tabSize:4,scrollBeyondLastLine:false,wordWrap:'on',ariaLabel:label,accessibilitySupport:'auto'}}/></div>
 }

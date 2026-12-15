@@ -2,7 +2,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Course, Module, Topic, Material, Quiz, Question, User, QuizAttempt, MaterialProgress};
+use App\Models\{Course, Module, Topic, Material, Quiz, Question, QuizAttempt, MaterialProgress};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -56,14 +56,15 @@ class TeachingController extends Controller
         return response()->json(['courses'=>$courses] + app(\App\Services\ContentGraph::class)->forCourses($courses->pluck('id')));
     }
     public function index(Request $r) {
-        $courses = $this->scope($r)->with(['modules.topics.materials','modules.topics.quizzes.questions.options','modules.topics.prerequisites:topics.id','students:users.id,name,email'])->get();
+        $courses = $this->scope($r)->with(['modules.topics.materials','modules.topics.quizzes.questions.options','modules.topics.prerequisites:topics.id'])->withCount('students')->get();
         foreach ($courses as $course) foreach ($course->modules as $module) foreach ($module->topics as $topic) foreach ($topic->quizzes as $quiz) {
             $quiz->setAttribute('locked', $quiz->attempts()->exists());
             foreach ($quiz->questions as $question) $question->options->each(fn ($o) => $o->makeVisible('is_correct'));
         }
-        return response()->json(['courses'=>$courses,'students'=>User::where('role','student')->orderBy('name')->get(['id','name','email'])]);
+        return response()->json(['courses'=>$courses]);
     }
     public function save(Request $r, string $kind, ?int $id = null) {
+        abort_if($kind==='courses' && !$id,403,'Дисциплины создаёт администратор.');
         $spec = $this->resources()[$kind] ?? null; abort_unless($spec, 404);
         [$class,$parentClass,$fk,$rules] = $spec;
         $model = $id ? $class::findOrFail($id) : new $class;
@@ -72,7 +73,6 @@ class TeachingController extends Controller
         $data = $r->validate($rules);
         if (!$id) {
             if ($fk) $this->owned($r,$parentClass::findOrFail($data[$fk]));
-            else $data['teacher_id']=$r->user()->id;
         }
         if ($id && $model instanceof Material && $model->type !== $data['type']) abort_if(DB::table('practice_tasks')->where('material_id',$id)->exists(),409,'У материала есть настройки практики.');
         if ($id && $model instanceof Quiz) {
@@ -84,6 +84,7 @@ class TeachingController extends Controller
         return response()->json($model, $id ? 200 : 201);
     }
     public function remove(Request $r, string $kind, int $id) {
+        abort_if($kind==='courses',403,'Удаление дисциплин преподавателем запрещено.');
         $spec=$this->resources()[$kind] ?? null; abort_unless($spec,404);
         $model=$spec[0]::findOrFail($id); $this->owned($r,$model);
         // Protect historical scores and completed materials, including descendants.
@@ -125,10 +126,7 @@ class TeachingController extends Controller
         return DB::transaction(function () use ($quiz,$question) { $quiz->newQuery()->whereKey($quiz->id)->lockForUpdate()->firstOrFail(); $this->unlocked($quiz); $question->delete(); return response()->noContent(); });
     }
     public function enroll(Request $r, Course $course) {
-        $this->owned($r,$course); $data=$r->validate(['student_id'=>'required|integer','enrolled'=>'required|boolean']);
-        $student=User::where('role','student')->findOrFail($data['student_id']);
-        if ($data['enrolled']) $course->students()->syncWithoutDetaching([$student->id]); else $course->students()->detach($student->id);
-        return response()->noContent();
+        abort(403,'Зачисление и отчисление студентов выполняет администратор.');
     }
     public function prerequisite(Request $r, Topic $topic) {
         $this->owned($r,$topic); $data=$r->validate(['prerequisite_id'=>'required|integer','linked'=>'required|boolean']);

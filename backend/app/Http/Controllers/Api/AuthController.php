@@ -15,12 +15,12 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => ['Неверная почта или пароль.']]);
         }
         $request->session()->regenerate();
-        return response()->json($request->user()->load('group'));
+        return response()->json($request->user()->load('group')->append('avatar_url'));
     }
 
     public function me(Request $request)
     {
-        return response()->json($request->user()->load('group'));
+        return response()->json($request->user()->load('group')->append('avatar_url'));
     }
 
     public function logout(Request $request)

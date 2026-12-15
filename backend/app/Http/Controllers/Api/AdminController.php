@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{User, Group, Course};
+use App\Services\AccountSecurity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -25,11 +26,17 @@ class AdminController extends Controller
         abort_if(!$new && isset($data['role']) && $data['role']!==$role,422,'Роль существующей записи не изменяется.');
         abort_if(!$new && $role==='admin' && $user->id!==$r->user()->id,403);
         DB::transaction(function () use ($user,$data,$role,$new) {
+            $oldEmail=$user->email;
+            $emailChanged=!$new && $oldEmail!==$data['email'];
             $user->name=$data['name']; $user->email=$data['email']; $user->role=$role;
+            if ($emailChanged) $user->email_verified_at=null;
             $user->group_id=$role==='student'?($data['group_id']??null):null;
             if (!empty($data['password'])) { $user->password=Hash::make($data['password']); $user->remember_token=Str::random(60); }
             $user->save();
-            if (!$new && !empty($data['password'])) $this->revoke($user);
+            if ($emailChanged || !$new && !empty($data['password'])) {
+                app(AccountSecurity::class)->clearResetTokens($oldEmail,$user->email);
+                app(AccountSecurity::class)->revokeAccess($user);
+            }
         });
         return response()->json($user->load('group'),$new?201:200);
     }
@@ -42,13 +49,24 @@ class AdminController extends Controller
         $data=$r->validate(['blocked'=>'required|boolean']);
         DB::transaction(function () use ($user,$data) {
             $user->blocked_at=$data['blocked']?now():null;
-            $user->remember_token=Str::random(60); $user->save(); $this->revoke($user);
+            $user->remember_token=Str::random(60); $user->save();
+            app(AccountSecurity::class)->clearResetTokens($user->email);
+            $this->revoke($user);
         });
         return response()->json($user->load('group'));
     }
     public function group(Request $r) {
         $data=$r->validate(['name'=>'required|string|max:255|unique:groups,name']);
         return response()->json(Group::create($data),201);
+    }
+    public function createCourse(Request $r) {
+        $data=$r->validate([
+            'title'=>'required|string|max:255',
+            'description'=>'nullable|string|max:20000',
+            'teacher_id'=>['required',Rule::exists('users','id')->where('role','teacher')->whereNull('blocked_at')],
+        ]);
+        $course=Course::create($data);
+        return response()->json($course->load('teacher:id,name')->loadCount('students'),201);
     }
     public function assign(Request $r, Course $course) {
         $data=$r->validate(['teacher_id'=>['required',Rule::exists('users','id')->where('role','teacher')->whereNull('blocked_at')]]);
@@ -63,10 +81,28 @@ class AdminController extends Controller
             return ['added'=>$added,'students'=>count($ids),'courses'=>count($v['course_ids'])];
         });
     }
+    public function enrollStudent(Request $r, Course $course) {
+        $data=$r->validate(['student_id'=>['required',Rule::exists('users','id')->where('role','student')],'enrolled'=>'required|boolean']);
+        return DB::transaction(function () use ($course,$data) {
+            $course=Course::whereKey($course->id)->lockForUpdate()->firstOrFail();
+            $student=User::where('role','student')->findOrFail($data['student_id']);
+            if ($data['enrolled']) {
+                abort_if($student->blocked_at!==null,422,'Нельзя зачислить заблокированного студента.');
+                $changed=count($course->students()->syncWithoutDetaching([$student->id])['attached']);
+            } else {
+                // Remove only access to the course; keep attempts and assessed work.
+                $changed=$course->students()->detach($student->id);
+            }
+            return ['changed'=>$changed,'total'=>$course->students()->count()];
+        });
+    }
     public function enroll(Request $r, Course $course) {
         $data=$r->validate(['group_id'=>'required|exists:groups,id']);
         $ids=User::where('role','student')->where('group_id',$data['group_id'])->whereNull('blocked_at')->pluck('id');
-        $result=$course->students()->syncWithoutDetaching($ids->all());
-        return ['added'=>count($result['attached']), 'total'=>$course->students()->count()];
+        return DB::transaction(function () use ($course,$ids) {
+            $course=Course::whereKey($course->id)->lockForUpdate()->firstOrFail();
+            $result=$course->students()->syncWithoutDetaching($ids->all());
+            return ['added'=>count($result['attached']), 'total'=>$course->students()->count()];
+        });
     }
 }

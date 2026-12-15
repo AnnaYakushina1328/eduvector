@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Course;
+use App\Services\CourseProgress;
 use Illuminate\Http\Request;
 
 class CourseController extends Controller
@@ -29,13 +30,20 @@ class CourseController extends Controller
             default => false,
         };
         abort_unless($allowed, 403);
-        return response()->json($course->load([
+        $course->load([
             'teacher:id,name',
             'modules' => fn ($q) => $q->orderBy('position')->orderBy('id'),
             'modules.topics' => fn ($q) => $q->orderBy('position')->orderBy('id'),
             'modules.topics.materials' => fn ($q) => $q->orderBy('id'),
-            'modules.topics.quizzes',
+            'modules.topics.quizzes' => fn ($q) => $q->withCount('questions')->orderBy('id'),
             'modules.topics.materials.progress' => fn ($q) => $q->where('user_id', $user->id),
-        ]))->header('Cache-Control', 'private, no-store');
+        ]);
+        if ($user->role === 'student') {
+            app(CourseProgress::class)->annotate($course, (int) $user->id);
+            foreach ($course->modules as $module) foreach ($module->topics as $topic) {
+                if ($topic->locked) foreach ($topic->materials as $material) $material->makeHidden('content');
+            }
+        }
+        return response()->json($course)->header('Cache-Control', 'private, no-store');
     }
 }

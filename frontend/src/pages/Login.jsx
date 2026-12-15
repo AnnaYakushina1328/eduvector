@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert, Button, Form } from 'react-bootstrap'
 import { GraduationCap } from 'lucide-react'
 import { AuthContext } from '../contexts/AuthContext'
@@ -45,6 +46,7 @@ export default function Login() {
             <Form.Control type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)}/>
           </Form.Group>
           <Button type="submit" disabled={busy} className="w-100">{busy ? 'Вход…' : 'Войти'}</Button>
+          <Link to="/forgot-password" className="d-block text-center mt-3">Забыли пароль?</Link>
         </Form>
       </section>
     </main>

@@ -10,6 +10,7 @@ class WorkspaceController extends Controller {
     private function access(Request $r, Material $m, bool $write=false): void {
         $u=$r->user(); $c=$m->topic->module->course;
         abort_unless(($u->role==='teacher' && $c->teacher_id==$u->id) || (!$write && ($u->role==='admin' || ($u->role==='student' && $u->courses()->where('courses.id',$c->id)->exists()))),403);
+        if ($u->role==='student') app(\App\Services\StudySequence::class)->assertOpen($u,$m);
     }
     private function task(Material $m) { return DB::table('practice_tasks')->where('material_id',$m->id)->first(); }
     public function show(Request $r, Material $material) {

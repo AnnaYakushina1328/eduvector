@@ -14,5 +14,5 @@ export default function AuthProvider({ children }) {
   }, [])
   async function signIn(email, password) { setUser(await login(email, password)); setError('') }
   async function signOut() { await api.post('api/logout'); setUser(null) }
-  return <AuthContext.Provider value={{ user, loading, error, signIn, signOut }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, loading, error, signIn, signOut, updateUser: setUser }}>{children}</AuthContext.Provider>
 }

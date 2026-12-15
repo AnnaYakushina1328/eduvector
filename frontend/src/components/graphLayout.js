@@ -7,7 +7,7 @@ export function clusterLayout(topics, edges, makeNode) {
     groups.get(t.course_id).push(t)
   }
   const nodes = [], byId = new Map(topics.map(t => [t.id, t]))
-  const palettes = ['#b59152','#7299bc','#75a88c','#b29ac2','#cf987f','#91aeb2']
+  const palettes = ['#0078d4','#4c8ebf','#3371a6','#699fc5','#507fa8','#81afce']
   const columns = groups.size === 1 ? 1 : Math.ceil(Math.sqrt(groups.size))
   const clusterWidth = 540
   let rowY = 0, rowHeight = 0, index = 0
@@ -24,7 +24,7 @@ export function clusterLayout(topics, edges, makeNode) {
   }
   return {nodes,edges:edges.filter(e=>byId.has(e.source)&&byId.has(e.target)).map(e=>{
     const cross=byId.get(e.source).course_id!==byId.get(e.target).course_id
-    const color=cross?'#a9c5e1':'#b59152'
+    const color=cross?'#568fbd':'#0078d4'
     return {id:`${e.source}-${e.target}`,source:String(e.source),target:String(e.target),type:'smoothstep',zIndex:2,markerEnd:{type:MarkerType.ArrowClosed,color},style:{stroke:color,strokeWidth:2,strokeDasharray:cross?'7 5':undefined}}
   })}
 }

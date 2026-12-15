@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\{DB,Hash};
 use Illuminate\Support\Str;
 use Illuminate\Support\Carbon;
 class LearningWorkflowController extends Controller {
-    private function student(Request $r,Material $m): void {abort_unless($r->user()->role==='student' && $m->type==='practice' && $r->user()->courses()->where('courses.id',$m->topic->module->course_id)->exists(),403);}
+    private function student(Request $r,Material $m): void {abort_unless($r->user()->role==='student' && $m->type==='practice' && $r->user()->courses()->where('courses.id',$m->topic->module->course_id)->exists(),403);app(\App\Services\StudySequence::class)->assertOpen($r->user(),$m);}
     private function teacher(Request $r,Material $m): void {abort_unless($r->user()->role==='teacher' && $m->topic->module->course->teacher_id==$r->user()->id && $m->type==='practice',403);}
     public static function notice(int $uid,int $mid,string $message): void {DB::table('learning_notices')->insert(['user_id'=>$uid,'material_id'=>$mid,'message'=>$message,'created_at'=>now()]);}
     public function draft(Request $r,Material $material){$this->student($r,$material);$q=DB::table('practice_drafts')->where('material_id',$material->id)->where('user_id',$r->user()->id);return ['draft'=>$q->first()];}
